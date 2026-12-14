@@ -1,0 +1,482 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  Clock,
+  Dices,
+  Globe,
+  Play,
+  RotateCcw,
+  Shuffle,
+  Smartphone,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  ALL_INKS,
+  rollDie,
+  selectFirstPlayerIndex,
+  TARGET_LORE_PRESETS,
+  TIMER_PRESETS_SECONDS,
+} from "../../domain/index.ts";
+import type { InkColor } from "../../domain/types.ts";
+import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
+import { useMatchStore } from "../store/matchStore.ts";
+import { INK_THEMES } from "../styles/inks.ts";
+
+interface DraftPlayer {
+  id: string;
+  name: string;
+  inks: InkColor[];
+}
+
+const INITIAL_DRAFT_PLAYERS: DraftPlayer[] = [
+  { id: "draft-1", name: "Jogador 1", inks: ["amethyst", "ruby"] },
+  { id: "draft-2", name: "Jogador 2", inks: ["amber", "steel"] },
+  { id: "draft-3", name: "Jogador 3", inks: ["emerald", "sapphire"] },
+  { id: "draft-4", name: "Jogador 4", inks: ["ruby", "sapphire"] },
+  { id: "draft-5", name: "Jogador 5", inks: ["amber", "emerald"] },
+];
+
+export function SetupScreen() {
+  const { t, i18n } = useTranslation();
+  const startNewMatch = useMatchStore((s) => s.startNewMatch);
+  const savedMatch = useMatchStore((s) => s.savedMatch);
+  const resumeSavedMatch = useMatchStore((s) => s.resumeSavedMatch);
+
+  const [playerCount, setPlayerCount] = useState<number>(2);
+  const [draftPlayers, setDraftPlayers] = useState<DraftPlayer[]>(INITIAL_DRAFT_PLAYERS);
+  const [targetLore, setTargetLore] = useState<number>(20);
+  const [customLoreMode, setCustomLoreMode] = useState<boolean>(false);
+  const [timerSeconds, setTimerSeconds] = useState<number>(3000);
+  const [extraTurnsEnabled, setExtraTurnsEnabled] = useState<boolean>(true);
+  const [startingIndex, setStartingIndex] = useState<number>(0);
+  const [drawnLabel, setDrawnLabel] = useState<string | null>(null);
+  const [dieRoll, setDieRoll] = useState<number | null>(null);
+
+  const activePlayers = draftPlayers.slice(0, playerCount);
+  const currentLocale = (i18n.language === "en" ? "en" : "pt-BR") as SupportedLocale;
+
+  const handleToggleLocale = () => {
+    setAppLocale(currentLocale === "pt-BR" ? "en" : "pt-BR");
+  };
+
+  const handlePlayerCountChange = (count: number) => {
+    setPlayerCount(count);
+    if (startingIndex >= count) {
+      setStartingIndex(0);
+    }
+  };
+
+  const handleNameChange = (index: number, value: string) => {
+    setDraftPlayers((prev) => prev.map((p, idx) => (idx === index ? { ...p, name: value } : p)));
+  };
+
+  const handleToggleInk = (playerIdx: number, ink: InkColor) => {
+    setDraftPlayers((prev) =>
+      prev.map((p, idx) => {
+        if (idx !== playerIdx) return p;
+        if (p.inks.includes(ink)) {
+          return { ...p, inks: p.inks.filter((i) => i !== ink) };
+        }
+        if (p.inks.length >= 2) {
+          const secondInk = p.inks[1];
+          return { ...p, inks: secondInk ? [secondInk, ink] : [ink] };
+        }
+        return { ...p, inks: [...p.inks, ink] };
+      }),
+    );
+  };
+
+  const handleMovePlayer = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= playerCount) return;
+    setDraftPlayers((prev) => {
+      const next = [...prev];
+      const currentItem = next[index];
+      const targetItem = next[targetIdx];
+      if (!currentItem || !targetItem) return prev;
+      next[index] = targetItem;
+      next[targetIdx] = currentItem;
+      return next;
+    });
+  };
+
+  const handleDrawFirstPlayer = () => {
+    const idx = selectFirstPlayerIndex(playerCount);
+    setStartingIndex(idx);
+    const chosen = activePlayers[idx];
+    setDrawnLabel(chosen?.name.trim() || t("setup.playerPlaceholder", { index: idx + 1 }));
+  };
+
+  const handleRollDie = () => {
+    setDieRoll(rollDie(20));
+  };
+
+  const handleStart = () => {
+    const cleanedPlayers = activePlayers.map((p, idx) => ({
+      name: p.name.trim() || t("setup.playerPlaceholder", { index: idx + 1 }),
+      inks: p.inks,
+    }));
+    startNewMatch({
+      mode: "single_device",
+      players: cleanedPlayers,
+      targetLore: Math.max(1, Math.min(200, targetLore || 20)),
+      startingPlayerIndex: startingIndex,
+      timerDurationSeconds: timerSeconds,
+      extraTurnsEnabled,
+    });
+  };
+
+  return (
+    <main className="min-h-screen px-4 py-6 sm:px-6 md:py-10">
+      <div className="mx-auto max-w-3xl space-y-6">
+        {/* Header */}
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/favicon.svg"
+              alt=""
+              className="h-11 w-11 rounded-xl border border-amber-400/25"
+            />
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-wide text-amber-200 sm:text-3xl">
+                {t("app.title")}
+              </h1>
+              <p className="text-xs text-slate-400 sm:text-sm">{t("app.subtitle")}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleLocale}
+            aria-label="Toggle language"
+            className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/10 bg-[#141926] px-4 text-sm font-medium text-slate-200 transition hover:border-amber-400/40 hover:text-amber-200"
+          >
+            <Globe className="h-4 w-4 text-amber-300" />
+            <span>{currentLocale === "pt-BR" ? "PT-BR" : "EN"}</span>
+          </button>
+        </header>
+
+        {/* Saved match banner */}
+        {savedMatch && (
+          <section className="surface-vellum flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/30 p-4">
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-amber-200">{t("setup.resumeMatch")}</p>
+              <p className="text-xs text-slate-400">
+                {savedMatch.players.map((p) => `${p.name} (${p.lore})`).join(" • ")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={resumeSavedMatch}
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
+            >
+              <RotateCcw className="h-4 w-4" />
+              {t("setup.resumeMatch")}
+            </button>
+          </section>
+        )}
+
+        {/* Match Mode */}
+        <section className="space-y-3" aria-labelledby="mode-heading">
+          <h2
+            id="mode-heading"
+            className="text-xs font-semibold uppercase tracking-widest text-slate-400"
+          >
+            {t("modes.title")}
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="surface-vellum rounded-2xl border border-amber-400/45 p-4">
+              <div className="flex items-center gap-2.5 text-amber-200">
+                <Users className="h-5 w-5" />
+                <span className="font-semibold">{t("modes.singleDevice")}</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                {t("modes.singleDeviceDesc")}
+              </p>
+            </div>
+
+            <div
+              aria-disabled="true"
+              className="rounded-2xl border border-white/10 bg-[#10141f]/70 p-4 opacity-65"
+            >
+              <div className="flex items-center justify-between gap-2 text-slate-300">
+                <div className="flex items-center gap-2.5">
+                  <Smartphone className="h-5 w-5 text-slate-400" />
+                  <span className="font-semibold">{t("modes.multiDevice")}</span>
+                </div>
+                <span className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+                  {t("modes.comingSoon")}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                {t("modes.multiDeviceDesc")}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Players Configuration */}
+        <section className="surface-vellum space-y-4 rounded-2xl border border-white/10 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+              {t("setup.players")}
+            </h2>
+            <fieldset className="flex gap-1.5 border-0 p-0" aria-label={t("setup.players")}>
+              {[2, 3, 4, 5].map((count) => {
+                const selected = playerCount === count;
+                return (
+                  <button
+                    key={count}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handlePlayerCountChange(count)}
+                    className={`min-h-12 min-w-12 rounded-xl px-3.5 text-sm font-bold transition ${
+                      selected
+                        ? "bg-amber-500 text-slate-950 shadow-sm"
+                        : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
+                    }`}
+                  >
+                    {count}
+                  </button>
+                );
+              })}
+            </fieldset>
+          </div>
+
+          <div className="space-y-3">
+            {activePlayers.map((player, index) => {
+              const isStarter = startingIndex === index;
+              return (
+                <div
+                  key={player.id}
+                  className={`rounded-xl border p-3.5 transition ${
+                    isStarter
+                      ? "border-amber-400/50 bg-amber-500/[0.06]"
+                      : "border-white/10 bg-[#0c1018]"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setStartingIndex(index)}
+                      aria-label={`${t("setup.firstPlayer")}: ${player.name}`}
+                      className={`inline-flex min-h-12 min-w-12 items-center justify-center rounded-lg border text-xs font-bold transition ${
+                        isStarter
+                          ? "border-amber-400 bg-amber-500 text-slate-950"
+                          : "border-white/10 bg-[#141926] text-slate-400 hover:border-amber-400/40"
+                      }`}
+                    >
+                      {isStarter ? "1º" : `#${index + 1}`}
+                    </button>
+
+                    <input
+                      type="text"
+                      value={player.name}
+                      maxLength={32}
+                      onChange={(e) => handleNameChange(index, e.target.value)}
+                      placeholder={t("setup.playerPlaceholder", { index: index + 1 })}
+                      aria-label={t("setup.playerPlaceholder", { index: index + 1 })}
+                      className="min-h-12 flex-1 rounded-lg border border-white/10 bg-[#141926] px-3.5 text-sm font-medium text-slate-100 placeholder:text-slate-500 focus:border-amber-400/60 focus:outline-none"
+                    />
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        onClick={() => handleMovePlayer(index, -1)}
+                        aria-label={t("setup.moveUp")}
+                        className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-lg border border-white/10 bg-[#141926] text-slate-300 transition hover:border-white/25 disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === playerCount - 1}
+                        onClick={() => handleMovePlayer(index, 1)}
+                        aria-label={t("setup.moveDown")}
+                        className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-lg border border-white/10 bg-[#141926] text-slate-300 transition hover:border-white/25 disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Ink Selector */}
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-[11px] font-medium text-slate-400">
+                      {t("setup.inksLabel")}:
+                    </span>
+                    {ALL_INKS.map((ink) => {
+                      const active = player.inks.includes(ink);
+                      const theme = INK_THEMES[ink];
+                      return (
+                        <button
+                          key={ink}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleToggleInk(index, ink)}
+                          className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                            active
+                              ? theme.badgeClass
+                              : "border-white/10 bg-[#121622] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                          }`}
+                        >
+                          <span className={`h-2.5 w-2.5 rounded-full ${theme.dotClass}`} />
+                          {t(`inks.${ink}`)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* First Player Draw & Dice Tools */}
+          <div className="flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-4">
+            <button
+              type="button"
+              onClick={handleDrawFirstPlayer}
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 text-sm font-medium text-amber-200 transition hover:bg-amber-500/20"
+            >
+              <Shuffle className="h-4 w-4" />
+              {t("setup.drawRandom")}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRollDie}
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-4 text-sm font-medium text-slate-200 transition hover:border-white/30"
+            >
+              <Dices className="h-4 w-4 text-amber-300" />
+              {t("setup.rollDie")}
+            </button>
+
+            {drawnLabel && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200">
+                <Sparkles className="h-3.5 w-3.5" />
+                {t("setup.drawnWinner", { name: drawnLabel })}
+              </span>
+            )}
+            {dieRoll !== null && (
+              <span className="rounded-lg border border-white/15 bg-[#141926] px-3 py-1.5 font-mono text-xs font-bold text-slate-200">
+                {t("setup.dieResult", { value: dieRoll })}
+              </span>
+            )}
+          </div>
+        </section>
+
+        {/* Lore Goal & Tournament Timer */}
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="surface-vellum space-y-3 rounded-2xl border border-white/10 p-4">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+              {t("setup.targetLore")}
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {TARGET_LORE_PRESETS.map((preset) => {
+                const selected = !customLoreMode && targetLore === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setCustomLoreMode(false);
+                      setTargetLore(preset);
+                    }}
+                    className={`min-h-12 min-w-14 rounded-xl px-3.5 font-mono text-sm font-bold transition ${
+                      selected
+                        ? "bg-amber-500 text-slate-950"
+                        : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-pressed={customLoreMode}
+                onClick={() => setCustomLoreMode(true)}
+                className={`min-h-12 rounded-xl px-3.5 text-xs font-semibold transition ${
+                  customLoreMode
+                    ? "bg-amber-500 text-slate-950"
+                    : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
+                }`}
+              >
+                {t("setup.customLore")}
+              </button>
+            </div>
+            {customLoreMode && (
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={targetLore}
+                onChange={(e) => setTargetLore(Math.max(1, Number(e.target.value) || 1))}
+                aria-label={t("setup.targetLore")}
+                className="min-h-12 w-full rounded-xl border border-white/15 bg-[#0d111a] px-3.5 font-mono text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
+              />
+            )}
+          </div>
+
+          <div className="surface-vellum space-y-3 rounded-2xl border border-white/10 p-4">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-amber-300" />
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                {t("setup.timer")}
+              </h2>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {TIMER_PRESETS_SECONDS.map((sec) => {
+                const selected = timerSeconds === sec;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setTimerSeconds(sec)}
+                    className={`min-h-12 rounded-xl px-3 text-xs font-semibold transition ${
+                      selected
+                        ? "bg-amber-500 text-slate-950"
+                        : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
+                    }`}
+                  >
+                    {sec === 0 ? t("setup.timerOff") : t("setup.timerMinutes", { min: sec / 60 })}
+                  </button>
+                );
+              })}
+            </div>
+            {timerSeconds > 0 && (
+              <label className="flex min-h-12 cursor-pointer items-center gap-2.5 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={extraTurnsEnabled}
+                  onChange={(e) => setExtraTurnsEnabled(e.target.checked)}
+                  className="h-5 w-5 rounded border-white/20 bg-[#0d111a] accent-amber-500"
+                />
+                <span>{t("setup.extraTurns")}</span>
+              </label>
+            )}
+          </div>
+        </section>
+
+        {/* Primary Launch Button */}
+        <div className="pt-2">
+          <button
+            type="button"
+            id="start-match-btn"
+            onClick={handleStart}
+            className="flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-amber-500 px-6 text-base font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 active:scale-[0.99]"
+          >
+            <Play className="h-5 w-5 fill-current" />
+            {t("setup.startMatch")}
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}

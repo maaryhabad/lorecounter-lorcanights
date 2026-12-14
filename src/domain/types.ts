@@ -1,0 +1,216 @@
+export type InkColor = "amber" | "amethyst" | "emerald" | "ruby" | "sapphire" | "steel";
+
+export const ALL_INKS: readonly InkColor[] = [
+  "amber",
+  "amethyst",
+  "emerald",
+  "ruby",
+  "sapphire",
+  "steel",
+] as const;
+
+export type MatchMode = "single_device" | "multi_device";
+
+export type SeatRotation = 0 | 90 | 180 | 270;
+
+export type TriggerPhase = "START_OF_TURN" | "END_OF_TURN" | "ON_EVENT" | "PASSIVE";
+
+export type DurationType =
+  "THIS_TURN" | "UNTIL_NEXT_TURN" | "FULL_ROUND" | "PERSISTENT" | "EVENT_REMINDER";
+
+export type TargetScope = "OWNER" | "SPECIFIC_PLAYER" | "ALL_OPPONENTS" | "ALL_PLAYERS";
+
+export type EffectKind = "LORE_GAIN" | "LORE_LOSS" | "LORE_MODIFIER" | "RESTRICTION" | "REMINDER";
+
+export type CardType = "Character" | "Action" | "Item" | "Location";
+
+export interface CardEffectTemplate {
+  id: string;
+  cardId: string;
+  triggerPhase: TriggerPhase;
+  durationType: DurationType;
+  targetScope: TargetScope;
+  loreDelta: number;
+  effectKind: EffectKind;
+  summaryPt: string;
+  summaryEn: string;
+}
+
+export interface CatalogCard {
+  id: string;
+  setCode: string;
+  setName: string;
+  collectorNumber: string;
+  nameEn: string;
+  versionEn: string | null;
+  cardType: CardType;
+  inkColors: InkColor[];
+  loreValue: number | null;
+  cost: number | null;
+  textEn: string;
+  imageSmallUrl: string | null;
+  layout: string;
+  namePt: string | null;
+  versionPt: string | null;
+  aliasesPt: string[];
+  effectTemplates: CardEffectTemplate[];
+}
+
+export interface PlayerConfig {
+  id?: string;
+  name: string;
+  inks: InkColor[];
+  rotation?: SeatRotation;
+}
+
+export interface Player {
+  id: string;
+  name: string;
+  inks: InkColor[];
+  lore: number;
+  seatOrder: number;
+  rotation: SeatRotation;
+}
+
+export interface ActiveEffect {
+  id: string;
+  cardId: string | null;
+  title: string;
+  description: string;
+  sourcePlayerId: string;
+  targetScope: TargetScope;
+  targetPlayerId: string | null;
+  triggerPhase: TriggerPhase;
+  durationType: DurationType;
+  effectKind: EffectKind;
+  loreDelta: number;
+  appliedOnTurn: number;
+  appliedOnRound: number;
+}
+
+export interface AttachEffectInput {
+  id?: string;
+  cardId?: string | null;
+  title: string;
+  description?: string;
+  sourcePlayerId: string;
+  targetScope: TargetScope;
+  targetPlayerId?: string | null;
+  triggerPhase: TriggerPhase;
+  durationType: DurationType;
+  effectKind: EffectKind;
+  loreDelta: number;
+}
+
+export interface PendingTrigger {
+  effectId: string;
+  cardId: string | null;
+  title: string;
+  description: string;
+  triggerPhase: "START_OF_TURN" | "END_OF_TURN";
+  effectKind: EffectKind;
+  sourcePlayerId: string;
+  affectedPlayerIds: string[];
+  loreDelta: number;
+}
+
+export type TriggerResolutionAction = "apply" | "skip" | "banish";
+
+export interface TriggerResolutionDecision {
+  effectId: string;
+  action: TriggerResolutionAction;
+}
+
+export interface PendingTurnTransition {
+  outgoingPlayerId: string;
+  incomingPlayerId: string;
+  incomingPlayerIndex: number;
+  triggers: PendingTrigger[];
+}
+
+export type LogEntryType =
+  | "MATCH_STARTED"
+  | "LORE_CHANGE"
+  | "TURN_CHANGED"
+  | "EFFECT_ATTACHED"
+  | "EFFECT_TRIGGERED"
+  | "EFFECT_EXPIRED"
+  | "EFFECT_REMOVED"
+  | "VICTORY_REACHED"
+  | "MATCH_CONTINUED"
+  | "MATCH_FINISHED"
+  | "EXTRA_TURNS_STARTED";
+
+export interface LogEntry {
+  id: string;
+  timestamp: string;
+  turnNumber: number;
+  roundNumber: number;
+  type: LogEntryType;
+  playerId: string | null;
+  loreDelta?: number;
+  effectTitle?: string;
+  reason?: string;
+}
+
+export interface RoundLoreSnapshot {
+  roundNumber: number;
+  loreByPlayerId: Record<string, number>;
+}
+
+export type TimerStatus = "idle" | "running" | "paused" | "expired";
+
+export interface TimerState {
+  enabled: boolean;
+  durationSeconds: number;
+  remainingSeconds: number;
+  status: TimerStatus;
+  warningThresholdSeconds: number;
+  warningFired: boolean;
+  expiredFired: boolean;
+  extraTurnsEnabled: boolean;
+  extraTurnsMax: number;
+  extraTurnsActive: boolean;
+  currentExtraTurn: number;
+}
+
+export type MatchStatus = "active" | "victory" | "finished";
+
+export interface MatchSnapshot {
+  players: Player[];
+  activePlayerIndex: number;
+  startingPlayerIndex: number;
+  turnNumber: number;
+  roundNumber: number;
+  activeEffects: ActiveEffect[];
+  pendingTransition: PendingTurnTransition | null;
+  log: LogEntry[];
+  roundHistory: RoundLoreSnapshot[];
+  status: MatchStatus;
+  winnerId: string | null;
+  continuedAfterVictory: boolean;
+  finishedAt: string | null;
+  timer: TimerState;
+}
+
+export interface MatchState extends MatchSnapshot {
+  id: string;
+  mode: MatchMode;
+  targetLore: number;
+  startedAt: string;
+  past: MatchSnapshot[];
+  future: MatchSnapshot[];
+}
+
+export interface MatchConfig {
+  id?: string;
+  mode?: MatchMode;
+  players: PlayerConfig[];
+  targetLore?: number;
+  startingPlayerIndex?: number;
+  timerDurationSeconds?: number;
+  timerWarningSeconds?: number;
+  extraTurnsEnabled?: boolean;
+  extraTurnsMax?: number;
+  startedAt?: string;
+}

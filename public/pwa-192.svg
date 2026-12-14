@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" fill="none">
+  <title>Lorcanights</title>
+  <rect width="192" height="192" rx="40" fill="#090b10" />
+  <circle cx="96" cy="96" r="74" stroke="#f0b949" stroke-opacity="0.28" stroke-width="3" />
+  <path d="M96 26L138 96L96 166L54 96L96 26Z" fill="#d99b26" fill-opacity="0.2" stroke="#f0b949" stroke-width="5" />
+  <path d="M96 48L122 96L96 144L70 96L96 48Z" fill="#f0b949" />
+</svg>

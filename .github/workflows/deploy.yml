@@ -1,0 +1,73 @@
+name: Production Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Pre-deploy Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run cf:typegen
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-build
+          path: dist/
+          retention-days: 1
+
+  deploy:
+    name: Migrate D1 & Deploy Worker
+    runs-on: ubuntu-latest
+    needs: [verify]
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: prod-build
+          path: dist/
+      - name: Apply D1 Migrations (Remote)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply lorecounter-lorcanights-db --remote
+      - name: Deploy to Cloudflare Workers
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          OUTPUT=$(npx wrangler deploy 2>&1)
+          echo "$OUTPUT"
+          DEPLOY_URL=$(echo "$OUTPUT" | grep -Eo 'https://[^ ]*workers\.dev' | tail -n 1 || true)
+          echo "url=${DEPLOY_URL}" >> "$GITHUB_OUTPUT"
+      - name: Post-Deploy Smoke Test (/api/health + SPA)
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          TARGET="${DEPLOY_URL:-https://lorecounter-lorcanights.maryh-abad.workers.dev}"
+          echo "Running smoke test against ${TARGET}"
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 "${TARGET}/api/health" | grep '"status":"ok"'
+          curl --fail --silent --show-error --retry 3 --retry-delay 2 "${TARGET}/" | grep -i "Lorcanights"
+          echo "Smoke test passed!"

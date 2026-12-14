@@ -1,0 +1,49 @@
+name: Sync Lorcast Card Catalog
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Fetch Lorcast API & Open PR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Sync catalog from Lorcast API
+        run: npm run catalog:sync
+      - name: Validate synced catalog
+        run: |
+          npm run typecheck
+          npm run test:unit
+      - name: Create Pull Request if catalog changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet src/data/ drizzle/migrations/; then
+            echo "Catalog is already up to date."
+            exit 0
+          fi
+          BRANCH="chore/sync-lorcast-catalog-$(date -u +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add src/data/seed-catalog.json drizzle/migrations/
+          git commit -m "chore(catalog): sync Lorcast card catalog"
+          git push -u origin "$BRANCH" --force
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore(catalog): sync Lorcast card catalog" \
+            --body "Automated weekly sync from the Lorcast API. Validated with Zod while preserving curated PT-BR aliases and card effect templates." \
+            || echo "PR already exists for branch $BRANCH"
