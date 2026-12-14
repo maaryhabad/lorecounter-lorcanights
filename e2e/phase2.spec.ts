@@ -2,12 +2,10 @@ import { expect, test } from "@playwright/test";
 
 test.describe("Lorcanights Phase 2 — Real-Time Multi-Device & Recurring Groups", () => {
   test("syncs Lore and turn changes in real time across 2 browser tabs via Durable Objects", async ({
-    browser,
+    context,
+    page: pageA,
   }) => {
-    const contextA = await browser.newContext();
-    const contextB = await browser.newContext();
-    const pageA = await contextA.newPage();
-    const pageB = await contextB.newPage();
+    const pageB = await context.newPage();
 
     try {
       await pageA.goto("/");
@@ -23,9 +21,11 @@ test.describe("Lorcanights Phase 2 — Real-Time Multi-Device & Recurring Groups
       // Close QR modal on Tab A
       await pageA.getByRole("button", { name: "Fechar" }).click();
 
-      // Tab B joins via direct invite link ?room=LORC-XXXX
+      // Tab B joins via direct invite link ?room=LORC-XXXX and completes WebSocket handshake
       await pageB.goto(`/?room=${encodeURIComponent(roomCode)}`);
       await expect(pageB.getByTestId("room-hud-badge")).toContainText(roomCode);
+      await expect(pageB.getByTestId("room-hud-badge")).toHaveClass(/emerald/);
+      await expect(pageA.getByTestId("room-hud-badge")).toHaveClass(/emerald/);
 
       // Tab A adds +3 Lore to Player 1 -> Tab B updates automatically!
       const panel1A = pageA.getByTestId("player-panel-1");
@@ -38,8 +38,7 @@ test.describe("Lorcanights Phase 2 — Real-Time Multi-Device & Recurring Groups
       await pageB.locator("#pass-turn-btn").click();
       await expect(pageA.getByText("Turno 2", { exact: true })).toBeVisible();
     } finally {
-      await contextA.close();
-      await contextB.close();
+      await pageB.close();
     }
   });
 

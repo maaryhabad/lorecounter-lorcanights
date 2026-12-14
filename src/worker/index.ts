@@ -6,6 +6,7 @@ import { catalogRoutes } from "./routes/catalog.ts";
 import { groupRoutes } from "./routes/groups.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { roomRoutes } from "./routes/rooms.ts";
+import { visionRoutes } from "./routes/vision.ts";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -16,6 +17,7 @@ app.route("/api/catalog", catalogRoutes);
 app.route("/api/rooms", roomRoutes);
 app.route("/api/groups", groupRoutes);
 app.route("/api/auth", authRoutes);
+app.route("/api/vision", visionRoutes);
 
 app.notFound((c) => {
   if (c.req.path.startsWith("/api/")) {

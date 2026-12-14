@@ -179,6 +179,8 @@ function getRoomClient(): RoomWebSocketClient {
   return roomClient;
 }
 
+let hasHydrated = false;
+
 export const useMatchStore = create<MatchStoreState>((set, get) => ({
   match: null,
   savedMatch: null,
@@ -207,6 +209,13 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   authUser: null,
 
   hydrate: async () => {
+    if (hasHydrated) return;
+    hasHydrated = true;
+    const initialRoomFromUrl =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("room")
+        : null;
+
     const [cachedCatalog, saved, pendingCount] = await Promise.all([
       loadCachedCatalog(),
       loadActiveMatch(),
@@ -227,10 +236,9 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
         });
       });
 
-      // Auto-join room from ?room=LORC-XXXX invite link
-      const roomFromUrl = new URLSearchParams(window.location.search).get("room");
-      if (roomFromUrl) {
-        void get().joinOnlineRoom(roomFromUrl);
+      // Auto-join room from initial ?room=LORC-XXXX invite link
+      if (initialRoomFromUrl && !get().roomCode && !get().match) {
+        void get().joinOnlineRoom(initialRoomFromUrl);
       }
     }
 

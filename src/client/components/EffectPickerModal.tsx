@@ -1,4 +1,4 @@
-import { Plus, Search, Sparkles, X } from "lucide-react";
+import { Camera, Plus, Search, Sparkles, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchCatalog } from "../../domain/search.ts";
@@ -13,6 +13,7 @@ import type {
 } from "../../domain/types.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
+import { CardScannerPanel } from "./CardScannerPanel.tsx";
 
 const CARD_TYPES: readonly CardType[] = ["Location", "Character", "Action", "Item"];
 
@@ -24,7 +25,7 @@ export function EffectPickerModal() {
   const closeEffectPicker = useMatchStore((s) => s.closeEffectPicker);
   const attachEffectToMatch = useMatchStore((s) => s.attachEffectToMatch);
 
-  const [tab, setTab] = useState<"catalog" | "custom">("catalog");
+  const [tab, setTab] = useState<"catalog" | "camera" | "custom">("catalog");
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<CardType | "ALL">("ALL");
   const [onlyWithEffects, setOnlyWithEffects] = useState(false);
@@ -147,13 +148,13 @@ export function EffectPickerModal() {
         </div>
 
         {/* Tabs */}
-        <div className="mt-3 grid grid-cols-2 gap-2" role="tablist">
+        <div className="mt-3 grid grid-cols-3 gap-2" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={tab === "catalog"}
             onClick={() => setTab("catalog")}
-            className={`min-h-12 rounded-xl text-sm font-semibold transition ${
+            className={`min-h-12 rounded-xl px-2 text-xs font-semibold transition sm:text-sm ${
               tab === "catalog"
                 ? "bg-amber-500 text-slate-950"
                 : "border border-white/10 bg-[#0d111a] text-slate-300"
@@ -164,9 +165,23 @@ export function EffectPickerModal() {
           <button
             type="button"
             role="tab"
+            aria-selected={tab === "camera"}
+            onClick={() => setTab("camera")}
+            className={`inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition sm:text-sm ${
+              tab === "camera"
+                ? "bg-amber-500 text-slate-950"
+                : "border border-white/10 bg-[#0d111a] text-slate-300"
+            }`}
+          >
+            <Camera className="h-4 w-4" />
+            {t("effects.tabCamera")}
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === "custom"}
             onClick={() => setTab("custom")}
-            className={`min-h-12 rounded-xl text-sm font-semibold transition ${
+            className={`min-h-12 rounded-xl px-2 text-xs font-semibold transition sm:text-sm ${
               tab === "custom"
                 ? "bg-amber-500 text-slate-950"
                 : "border border-white/10 bg-[#0d111a] text-slate-300"
@@ -176,7 +191,12 @@ export function EffectPickerModal() {
           </button>
         </div>
 
-        {tab === "catalog" ? (
+        {tab === "camera" ? (
+          <CardScannerPanel
+            onAttachTemplate={handleAttachTemplate}
+            onAttachGeneric={handleAttachGenericCard}
+          />
+        ) : tab === "catalog" ? (
           <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
             {/* Search Input */}
             <div className="relative">

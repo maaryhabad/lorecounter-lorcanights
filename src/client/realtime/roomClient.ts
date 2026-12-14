@@ -28,6 +28,11 @@ export class RoomWebSocketClient {
 
   constructor(callbacks: RoomClientCallbacks) {
     this.callbacks = callbacks;
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", () => {
+        this.disconnect();
+      });
+    }
   }
 
   connect(roomCode: string): void {

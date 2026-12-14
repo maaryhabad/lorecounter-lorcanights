@@ -40,6 +40,9 @@
       "new_sqlite_classes": ["MatchRoom"]
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "vars": {
     "APP_ENV": "production"
   }

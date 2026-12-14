@@ -90,13 +90,11 @@ export function RoomShareModal() {
             {roomCode}
           </span>
 
-          {qrDataUrl && (
-            <img
-              src={qrDataUrl}
-              alt={`QR Code ${roomCode}`}
-              className="h-48 w-48 rounded-xl border-4 border-white shadow-lg"
-            />
-          )}
+          <div className="flex h-48 w-48 items-center justify-center rounded-xl border-4 border-white bg-white shadow-lg">
+            {qrDataUrl && (
+              <img src={qrDataUrl} alt={`QR Code ${roomCode}`} className="h-full w-full" />
+            )}
+          </div>
 
           <div className="flex items-center gap-3 text-xs text-slate-300">
             <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/15 px-2.5 py-1 text-emerald-200">

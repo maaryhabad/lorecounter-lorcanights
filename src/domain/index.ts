@@ -1,4 +1,5 @@
 export * from "./engine.ts";
+export * from "./ocrParser.ts";
 export * from "./realtime.ts";
 export * from "./rng.ts";
 export * from "./schemas.ts";
