@@ -1,0 +1,713 @@
+import {
+  BarChart3,
+  Check,
+  History,
+  KeyRound,
+  Lock,
+  Plus,
+  Trash2,
+  Trophy,
+  Users,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  ALL_INKS,
+  formatTimerSeconds,
+  type GroupStatsSummary,
+  type StatsPeriodFilter,
+  type StatsTableSizeFilter,
+  type StoredMatchRecord,
+} from "../../domain/index.ts";
+import type { InkColor } from "../../domain/types.ts";
+import { loadSavedGroupCodes, rememberGroupCode } from "../storage/syncQueue.ts";
+import { useMatchStore } from "../store/matchStore.ts";
+import { INK_THEMES } from "../styles/inks.ts";
+
+interface GroupSummary {
+  id: string;
+  inviteCode: string;
+  name: string;
+  hasEditPin: boolean;
+  createdAt: string;
+}
+
+interface GroupPlayerDto {
+  id: string;
+  groupId: string;
+  displayName: string;
+  defaultInks: InkColor[];
+  avatarColor: string;
+}
+
+interface GroupDetailResponse {
+  group: GroupSummary & { players: GroupPlayerDto[] };
+  matches: StoredMatchRecord[];
+  stats: GroupStatsSummary;
+}
+
+export function GroupsModal() {
+  const { t } = useTranslation();
+  const open = useMatchStore((s) => s.groupsModalOpen);
+  const setGroupsModalOpen = useMatchStore((s) => s.setGroupsModalOpen);
+  const applyGroupDraft = useMatchStore((s) => s.applyGroupDraft);
+
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [selectedGroup, setSelectedGroup] = useState<GroupDetailResponse | null>(null);
+  const [innerTab, setInnerTab] = useState<"players" | "stats" | "history">("players");
+
+  // Create / Join forms
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupPin, setNewGroupPin] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+
+  // Inside-group controls
+  const [newPlayerName, setNewPlayerName] = useState("");
+  const [newPlayerInks, setNewPlayerInks] = useState<InkColor[]>(["amethyst"]);
+  const [editPinInput, setEditPinInput] = useState("");
+  const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>([]);
+  const [periodFilter, setPeriodFilter] = useState<StatsPeriodFilter>("all");
+  const [tableFilter, setTableFilter] = useState<StatsTableSizeFilter>("all");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const fetchGroupsList = useCallback(async () => {
+    const savedCodes = loadSavedGroupCodes();
+    const query = savedCodes.length > 0 ? `?codes=${encodeURIComponent(savedCodes.join(","))}` : "";
+    try {
+      const res = await fetch(`/api/groups${query}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { groups?: GroupSummary[] };
+      setGroups(data.groups ?? []);
+    } catch {
+      // offline
+    }
+  }, []);
+
+  const fetchGroupDetail = useCallback(
+    async (codeOrId: string, period = periodFilter, tableSize = tableFilter) => {
+      setErrorMsg(null);
+      try {
+        const res = await fetch(
+          `/api/groups/${encodeURIComponent(codeOrId)}?period=${period}&tableSize=${tableSize}`,
+        );
+        if (!res.ok) {
+          setErrorMsg(t("modes.roomNotFound"));
+          return;
+        }
+        const data = (await res.json()) as GroupDetailResponse;
+        rememberGroupCode(data.group.inviteCode);
+        setSelectedGroup(data);
+        setSelectedPlayerIds(data.group.players.slice(0, 5).map((p) => p.id));
+        void fetchGroupsList();
+      } catch {
+        setErrorMsg(t("modes.roomError"));
+      }
+    },
+    [fetchGroupsList, periodFilter, tableFilter, t],
+  );
+
+  useEffect(() => {
+    if (open) {
+      void fetchGroupsList();
+    } else {
+      setSelectedGroup(null);
+      setErrorMsg(null);
+    }
+  }, [open, fetchGroupsList]);
+
+  if (!open) return null;
+
+  const handleCreateGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newGroupName.trim().length < 2) return;
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newGroupName.trim(),
+          editPin: newGroupPin.trim() || undefined,
+        }),
+      });
+      if (!res.ok) {
+        setErrorMsg("Could not create group");
+        return;
+      }
+      const data = (await res.json()) as { group: GroupSummary };
+      rememberGroupCode(data.group.inviteCode);
+      setNewGroupName("");
+      setNewGroupPin("");
+      await fetchGroupDetail(data.group.inviteCode);
+    } catch {
+      setErrorMsg("Network error");
+    }
+  };
+
+  const handleJoinByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!joinCode.trim()) return;
+    await fetchGroupDetail(joinCode.trim().toUpperCase());
+    setJoinCode("");
+  };
+
+  const handleAddPlayer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedGroup || !newPlayerName.trim()) return;
+    setErrorMsg(null);
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
+
+    const res = await fetch(`/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        displayName: newPlayerName.trim(),
+        defaultInks: newPlayerInks,
+      }),
+    });
+    if (res.status === 403) {
+      setErrorMsg(t("groups.pinError"));
+      return;
+    }
+    if (res.ok) {
+      setNewPlayerName("");
+      await fetchGroupDetail(selectedGroup.group.id);
+    }
+  };
+
+  const handleRemovePlayer = async (playerId: string) => {
+    if (!selectedGroup) return;
+    const headers: Record<string, string> = {};
+    if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
+    const res = await fetch(
+      `/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players/${encodeURIComponent(playerId)}`,
+      { method: "DELETE", headers },
+    );
+    if (res.status === 403) {
+      setErrorMsg(t("groups.pinError"));
+      return;
+    }
+    if (res.ok) {
+      await fetchGroupDetail(selectedGroup.group.id);
+    }
+  };
+
+  const handleDeleteMatch = async (matchId: string) => {
+    if (!selectedGroup) return;
+    const headers: Record<string, string> = {};
+    if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
+    const res = await fetch(
+      `/api/groups/${encodeURIComponent(selectedGroup.group.id)}/matches/${encodeURIComponent(matchId)}`,
+      { method: "DELETE", headers },
+    );
+    if (res.status === 403) {
+      setErrorMsg(t("groups.pinError"));
+      return;
+    }
+    if (res.ok) {
+      await fetchGroupDetail(selectedGroup.group.id);
+    }
+  };
+
+  const toggleSelectPlayer = (id: string) => {
+    setSelectedPlayerIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 5) return prev;
+      return [...prev, id];
+    });
+  };
+
+  const toggleNewPlayerInk = (ink: InkColor) => {
+    setNewPlayerInks((prev) => {
+      if (prev.includes(ink)) return prev.filter((i) => i !== ink);
+      if (prev.length >= 2) {
+        const second = prev[1];
+        return second ? [second, ink] : [ink];
+      }
+      return [...prev, ink];
+    });
+  };
+
+  const handleLoadIntoMatch = () => {
+    if (!selectedGroup) return;
+    const chosen = selectedGroup.group.players.filter((p) => selectedPlayerIds.includes(p.id));
+    if (chosen.length < 2 || chosen.length > 5) return;
+    applyGroupDraft({
+      groupId: selectedGroup.group.id,
+      groupName: selectedGroup.group.name,
+      players: chosen.map((p) => ({
+        groupPlayerId: p.id,
+        name: p.displayName,
+        inks: p.defaultInks,
+      })),
+    });
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="groups-modal-title"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-2 backdrop-blur-sm sm:items-center sm:p-4"
+    >
+      <div className="surface-vellum flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl border border-white/15 p-4 shadow-2xl sm:p-6">
+        <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+          <div>
+            <h2 id="groups-modal-title" className="text-base font-bold text-amber-200 sm:text-lg">
+              {selectedGroup ? selectedGroup.group.name : t("groups.title")}
+            </h2>
+            <p className="text-xs text-slate-400">
+              {selectedGroup
+                ? `${t("groups.inviteCode")}: ${selectedGroup.group.inviteCode}`
+                : t("groups.subtitle")}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {selectedGroup && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedGroup(null);
+                  setErrorMsg(null);
+                }}
+                className="min-h-12 rounded-xl border border-white/10 bg-[#141926] px-3 text-xs font-semibold text-slate-200"
+              >
+                {t("groups.myGroups")}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGroupsModalOpen(false)}
+              aria-label={t("history.close")}
+              className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-white/10 bg-black/30 text-slate-300 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-2 text-xs text-rose-200">
+            {errorMsg}
+          </div>
+        )}
+
+        {!selectedGroup ? (
+          <div className="mt-4 flex-1 space-y-5 overflow-y-auto pr-1">
+            {/* Existing groups */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                {t("groups.myGroups")}
+              </h3>
+              {groups.length === 0 ? (
+                <p className="rounded-xl border border-white/10 bg-[#0b0f17] p-4 text-xs text-slate-400">
+                  {t("groups.noGroups")}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {groups.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => void fetchGroupDetail(g.inviteCode)}
+                      className="flex min-h-14 items-center justify-between rounded-xl border border-white/10 bg-[#0b0f17] px-4 py-3 text-left transition hover:border-amber-400/45"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-100">{g.name}</p>
+                        <p className="font-mono text-xs text-amber-300">{g.inviteCode}</p>
+                      </div>
+                      {g.hasEditPin && <Lock className="h-4 w-4 text-slate-400" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Join by Invite Code */}
+            <form
+              onSubmit={(e) => void handleJoinByCode(e)}
+              className="space-y-2 rounded-xl border border-white/10 bg-[#0b0f17] p-4"
+            >
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                {t("groups.joinByCode")}
+              </h3>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value)}
+                  placeholder={t("groups.joinPlaceholder")}
+                  aria-label={t("groups.joinByCode")}
+                  className="min-h-12 flex-1 rounded-xl border border-white/15 bg-[#141926] px-3.5 font-mono text-sm uppercase text-slate-100"
+                />
+                <button
+                  type="submit"
+                  className="min-h-12 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 text-sm font-semibold text-amber-200 hover:bg-amber-500/25"
+                >
+                  {t("groups.joinBtn")}
+                </button>
+              </div>
+            </form>
+
+            {/* Create Group */}
+            <form
+              onSubmit={(e) => void handleCreateGroup(e)}
+              className="space-y-3 rounded-xl border border-white/10 bg-[#0b0f17] p-4"
+            >
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                {t("groups.createGroup")}
+              </h3>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={60}
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  placeholder={t("groups.groupNamePlaceholder")}
+                  aria-label={t("groups.groupName")}
+                  className="min-h-12 rounded-xl border border-white/15 bg-[#141926] px-3.5 text-sm text-slate-100"
+                />
+                <input
+                  type="password"
+                  maxLength={12}
+                  value={newGroupPin}
+                  onChange={(e) => setNewGroupPin(e.target.value)}
+                  placeholder={t("groups.optionalPin")}
+                  aria-label={t("groups.optionalPin")}
+                  className="min-h-12 rounded-xl border border-white/15 bg-[#141926] px-3.5 text-sm text-slate-100"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 hover:bg-amber-400"
+              >
+                <Plus className="h-4 w-4" />
+                {t("groups.createBtn")}
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+            {/* Group Pin input if protected */}
+            {selectedGroup.group.hasEditPin && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/5 px-3 py-2">
+                <KeyRound className="h-4 w-4 text-amber-300" />
+                <input
+                  type="password"
+                  value={editPinInput}
+                  onChange={(e) => setEditPinInput(e.target.value)}
+                  placeholder={t("groups.pinPrompt")}
+                  aria-label={t("groups.pinPrompt")}
+                  className="min-h-10 flex-1 bg-transparent text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                />
+              </div>
+            )}
+
+            {/* Tabs */}
+            <div className="grid grid-cols-3 gap-2" role="tablist">
+              {(
+                [
+                  { id: "players", label: t("groups.tabPlayers"), icon: Users },
+                  { id: "stats", label: t("groups.tabStats"), icon: BarChart3 },
+                  { id: "history", label: t("groups.tabHistory"), icon: History },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={innerTab === id}
+                  onClick={() => setInnerTab(id)}
+                  className={`inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold sm:text-sm ${
+                    innerTab === id
+                      ? "bg-amber-500 text-slate-950"
+                      : "border border-white/10 bg-[#0d111a] text-slate-300"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {innerTab === "players" && (
+              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+                <p className="text-xs text-slate-400">{t("groups.selectPlayersHint")}</p>
+
+                <div className="space-y-2">
+                  {selectedGroup.group.players.map((p) => {
+                    const checked = selectedPlayerIds.includes(p.id);
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${
+                          checked
+                            ? "border-amber-400/50 bg-amber-500/10"
+                            : "border-white/10 bg-[#0b0f17]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectPlayer(p.id)}
+                          className="flex min-h-10 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <span
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-md border ${
+                              checked
+                                ? "border-amber-400 bg-amber-500 text-slate-950"
+                                : "border-white/20 bg-[#141926]"
+                            }`}
+                          >
+                            {checked && <Check className="h-4 w-4" />}
+                          </span>
+                          <span className="font-semibold text-slate-100">{p.displayName}</span>
+                          <div className="flex gap-1">
+                            {p.defaultInks.map((ink) => (
+                              <span
+                                key={ink}
+                                className={`h-2.5 w-2.5 rounded-full ${INK_THEMES[ink].dotClass}`}
+                              />
+                            ))}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemovePlayer(p.id)}
+                          aria-label={`Remove ${p.displayName}`}
+                          className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-500/20 hover:text-rose-200"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {selectedPlayerIds.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={handleLoadIntoMatch}
+                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 hover:bg-amber-400"
+                  >
+                    {t("groups.loadIntoMatch", { count: selectedPlayerIds.length })}
+                  </button>
+                )}
+
+                {/* Add Recurring Player */}
+                <form
+                  onSubmit={(e) => void handleAddPlayer(e)}
+                  className="space-y-2.5 rounded-xl border border-white/10 bg-[#0b0f17] p-3.5"
+                >
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newPlayerName}
+                      onChange={(e) => setNewPlayerName(e.target.value)}
+                      placeholder={t("groups.addPlayerPlaceholder")}
+                      aria-label={t("groups.addPlayerPlaceholder")}
+                      className="min-h-12 flex-1 rounded-xl border border-white/15 bg-[#141926] px-3 text-sm text-slate-100"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-12 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      {t("groups.addPlayer")}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALL_INKS.map((ink) => (
+                      <button
+                        key={ink}
+                        type="button"
+                        aria-pressed={newPlayerInks.includes(ink)}
+                        onClick={() => toggleNewPlayerInk(ink)}
+                        className={`inline-flex min-h-9 items-center gap-1 rounded-lg border px-2 text-xs ${
+                          newPlayerInks.includes(ink)
+                            ? INK_THEMES[ink].badgeClass
+                            : "border-white/10 bg-[#141926] text-slate-400"
+                        }`}
+                      >
+                        <span className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`} />
+                        {t(`inks.${ink}`)}
+                      </button>
+                    ))}
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {innerTab === "stats" && (
+              <div className="flex-1 space-y-4 overflow-y-auto pr-1">
+                {/* Filters */}
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    aria-label="Period filter"
+                    value={periodFilter}
+                    onChange={(e) => {
+                      const next = e.target.value as StatsPeriodFilter;
+                      setPeriodFilter(next);
+                      void fetchGroupDetail(selectedGroup.group.id, next, tableFilter);
+                    }}
+                    className="min-h-11 rounded-xl border border-white/15 bg-[#0b0f17] px-3 text-xs text-slate-200"
+                  >
+                    <option value="all">{t("groups.periodAll")}</option>
+                    <option value="7d">{t("groups.period7d")}</option>
+                    <option value="30d">{t("groups.period30d")}</option>
+                    <option value="90d">{t("groups.period90d")}</option>
+                  </select>
+
+                  <select
+                    aria-label="Table size filter"
+                    value={tableFilter}
+                    onChange={(e) => {
+                      const next = e.target.value as StatsTableSizeFilter;
+                      setTableFilter(next);
+                      void fetchGroupDetail(selectedGroup.group.id, periodFilter, next);
+                    }}
+                    className="min-h-11 rounded-xl border border-white/15 bg-[#0b0f17] px-3 text-xs text-slate-200"
+                  >
+                    <option value="all">{t("groups.tableAll")}</option>
+                    <option value="1v1">{t("groups.table1v1")}</option>
+                    <option value="multiplayer">{t("groups.tableMulti")}</option>
+                  </select>
+                </div>
+
+                {/* Totals */}
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl border border-white/10 bg-[#0b0f17] p-3">
+                    <p className="text-[11px] text-slate-400">{t("groups.totalMatches")}</p>
+                    <p className="font-mono text-lg font-bold text-amber-200">
+                      {selectedGroup.stats.totalMatches}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#0b0f17] p-3">
+                    <p className="text-[11px] text-slate-400">{t("groups.avgRounds")}</p>
+                    <p className="font-mono text-lg font-bold text-slate-100">
+                      {selectedGroup.stats.avgRounds}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#0b0f17] p-3">
+                    <p className="text-[11px] text-slate-400">{t("groups.avgDuration")}</p>
+                    <p className="font-mono text-lg font-bold text-slate-100">
+                      {formatTimerSeconds(selectedGroup.stats.avgDurationSeconds)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Leaderboard */}
+                <div className="space-y-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                    {t("groups.leaderboard")}
+                  </h3>
+                  {selectedGroup.stats.leaderboard.length === 0 ? (
+                    <p className="text-xs text-slate-400">{t("groups.noMatches")}</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {selectedGroup.stats.leaderboard.map((entry, idx) => (
+                        <div
+                          key={entry.key}
+                          className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b0f17] px-3.5 py-2.5 text-xs"
+                        >
+                          <span className="font-semibold text-slate-100">
+                            {idx + 1}. {entry.playerName}
+                          </span>
+                          <div className="flex items-center gap-3 font-mono">
+                            <span className="text-amber-300">
+                              {entry.wins}/{entry.matchesPlayed}
+                            </span>
+                            <span className="text-emerald-300">{entry.winRate}%</span>
+                            <span className="text-slate-400">ø {entry.avgLore}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Ink Pair Performance */}
+                {selectedGroup.stats.inkStats.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      {t("groups.inkPerformance")}
+                    </h3>
+                    <div className="space-y-1.5">
+                      {selectedGroup.stats.inkStats.map((entry) => (
+                        <div
+                          key={entry.inkKey}
+                          className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b0f17] px-3.5 py-2.5 text-xs"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            {entry.inks.map((ink) => (
+                              <span
+                                key={ink}
+                                className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${INK_THEMES[ink].badgeClass}`}
+                              >
+                                {t(`inks.${ink}`)}
+                              </span>
+                            ))}
+                          </div>
+                          <span className="font-mono text-slate-200">
+                            {entry.wins}/{entry.matchesPlayed} ({entry.winRate}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {innerTab === "history" && (
+              <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+                {selectedGroup.matches.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-slate-400">{t("groups.noMatches")}</p>
+                ) : (
+                  selectedGroup.matches.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-xl border border-white/10 bg-[#0b0f17] p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-slate-400">
+                          {m.finishedAt.slice(0, 10)} • {m.totalRounds} R •{" "}
+                          {formatTimerSeconds(m.durationSeconds)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteMatch(m.id)}
+                          aria-label={t("groups.deleteMatch")}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-500/20 hover:text-rose-200"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {m.participants.map((p) => (
+                          <span
+                            key={p.id}
+                            className={`rounded-lg border px-2 py-1 ${
+                              p.isWinner
+                                ? "border-amber-400/50 bg-amber-500/15 font-bold text-amber-200"
+                                : "border-white/10 bg-[#141926] text-slate-300"
+                            }`}
+                          >
+                            {p.playerName}: {p.finalLore}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -2,16 +2,21 @@ import {
   ArrowDown,
   ArrowUp,
   Clock,
+  CloudOff,
   Dices,
+  FolderHeart,
   Globe,
+  LogIn,
+  LogOut,
   Play,
   RotateCcw,
   Shuffle,
   Smartphone,
   Sparkles,
   Users,
+  X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ALL_INKS,
@@ -20,7 +25,7 @@ import {
   TARGET_LORE_PRESETS,
   TIMER_PRESETS_SECONDS,
 } from "../../domain/index.ts";
-import type { InkColor } from "../../domain/types.ts";
+import type { InkColor, MatchMode } from "../../domain/types.ts";
 import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
@@ -42,8 +47,24 @@ const INITIAL_DRAFT_PLAYERS: DraftPlayer[] = [
 export function SetupScreen() {
   const { t, i18n } = useTranslation();
   const startNewMatch = useMatchStore((s) => s.startNewMatch);
+  const createOnlineRoom = useMatchStore((s) => s.createOnlineRoom);
+  const joinOnlineRoom = useMatchStore((s) => s.joinOnlineRoom);
   const savedMatch = useMatchStore((s) => s.savedMatch);
   const resumeSavedMatch = useMatchStore((s) => s.resumeSavedMatch);
+  const roomError = useMatchStore((s) => s.roomError);
+  const setGroupsModalOpen = useMatchStore((s) => s.setGroupsModalOpen);
+  const activeGroupName = useMatchStore((s) => s.activeGroupName);
+  const unlinkActiveGroup = useMatchStore((s) => s.unlinkActiveGroup);
+  const pendingGroupDraft = useMatchStore((s) => s.pendingGroupDraft);
+  const clearPendingGroupDraft = useMatchStore((s) => s.clearPendingGroupDraft);
+  const pendingSyncCount = useMatchStore((s) => s.pendingSyncCount);
+  const authConfigured = useMatchStore((s) => s.authConfigured);
+  const authUser = useMatchStore((s) => s.authUser);
+  const logoutGoogle = useMatchStore((s) => s.logoutGoogle);
+
+  const [mode, setMode] = useState<MatchMode>("single_device");
+  const [joinRoomCode, setJoinRoomCode] = useState("");
+  const [joiningRoom, setJoiningRoom] = useState(false);
 
   const [playerCount, setPlayerCount] = useState<number>(2);
   const [draftPlayers, setDraftPlayers] = useState<DraftPlayer[]>(INITIAL_DRAFT_PLAYERS);
@@ -54,6 +75,20 @@ export function SetupScreen() {
   const [startingIndex, setStartingIndex] = useState<number>(0);
   const [drawnLabel, setDrawnLabel] = useState<string | null>(null);
   const [dieRoll, setDieRoll] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!pendingGroupDraft) return;
+    const loaded = pendingGroupDraft.players;
+    setPlayerCount(Math.min(5, Math.max(2, loaded.length)));
+    setDraftPlayers((prev) =>
+      prev.map((slot, idx) => {
+        const gp = loaded[idx];
+        return gp ? { ...slot, name: gp.name, inks: gp.inks } : slot;
+      }),
+    );
+    setStartingIndex(0);
+    clearPendingGroupDraft();
+  }, [pendingGroupDraft, clearPendingGroupDraft]);
 
   const activePlayers = draftPlayers.slice(0, playerCount);
   const currentLocale = (i18n.language === "en" ? "en" : "pt-BR") as SupportedLocale;
@@ -114,26 +149,45 @@ export function SetupScreen() {
     setDieRoll(rollDie(20));
   };
 
-  const handleStart = () => {
+  const buildMatchConfig = () => {
     const cleanedPlayers = activePlayers.map((p, idx) => ({
       name: p.name.trim() || t("setup.playerPlaceholder", { index: idx + 1 }),
       inks: p.inks,
     }));
-    startNewMatch({
-      mode: "single_device",
+    return {
+      mode,
       players: cleanedPlayers,
       targetLore: Math.max(1, Math.min(200, targetLore || 20)),
       startingPlayerIndex: startingIndex,
       timerDurationSeconds: timerSeconds,
       extraTurnsEnabled,
-    });
+    };
+  };
+
+  const handleStart = async () => {
+    const cfg = buildMatchConfig();
+    if (mode === "multi_device") {
+      setJoiningRoom(true);
+      await createOnlineRoom(cfg);
+      setJoiningRoom(false);
+      return;
+    }
+    startNewMatch(cfg);
+  };
+
+  const handleJoinRoomSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!joinRoomCode.trim()) return;
+    setJoiningRoom(true);
+    await joinOnlineRoom(joinRoomCode.trim());
+    setJoiningRoom(false);
   };
 
   return (
     <main className="min-h-screen px-4 py-6 sm:px-6 md:py-10">
       <div className="mx-auto max-w-3xl space-y-6">
         {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
           <div className="flex items-center gap-3.5">
             <img
               src="/favicon.svg"
@@ -148,16 +202,57 @@ export function SetupScreen() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleToggleLocale}
-            aria-label="Toggle language"
-            className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/10 bg-[#141926] px-4 text-sm font-medium text-slate-200 transition hover:border-amber-400/40 hover:text-amber-200"
-          >
-            <Globe className="h-4 w-4 text-amber-300" />
-            <span>{currentLocale === "pt-BR" ? "PT-BR" : "EN"}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              id="open-groups-btn"
+              onClick={() => setGroupsModalOpen(true)}
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 sm:text-sm"
+            >
+              <FolderHeart className="h-4 w-4" />
+              <span>{t("groups.button")}</span>
+            </button>
+
+            {authUser ? (
+              <button
+                type="button"
+                onClick={() => void logoutGoogle()}
+                className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/10 bg-[#141926] px-3 text-xs font-medium text-slate-200 hover:border-rose-400/40"
+              >
+                <span className="max-w-24 truncate">{authUser.displayName}</span>
+                <LogOut className="h-3.5 w-3.5 text-slate-400" />
+              </button>
+            ) : (
+              authConfigured && (
+                <a
+                  href="/api/auth/google"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-3 text-xs font-semibold text-slate-100 hover:border-amber-400/40"
+                >
+                  <LogIn className="h-3.5 w-3.5 text-amber-300" />
+                  <span>{t("app.signInGoogle")}</span>
+                </a>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={handleToggleLocale}
+              aria-label="Toggle language"
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/10 bg-[#141926] px-3.5 text-sm font-medium text-slate-200 transition hover:border-amber-400/40 hover:text-amber-200"
+            >
+              <Globe className="h-4 w-4 text-amber-300" />
+              <span>{currentLocale === "pt-BR" ? "PT-BR" : "EN"}</span>
+            </button>
+          </div>
         </header>
+
+        {/* Pending Offline Sync Indicator */}
+        {pendingSyncCount > 0 && (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+            <CloudOff className="h-4 w-4 shrink-0" />
+            <span>{t("groups.pendingSync", { count: pendingSyncCount })}</span>
+          </div>
+        )}
 
         {/* Saved match banner */}
         {savedMatch && (
@@ -188,7 +283,16 @@ export function SetupScreen() {
             {t("modes.title")}
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="surface-vellum rounded-2xl border border-amber-400/45 p-4">
+            <button
+              type="button"
+              aria-pressed={mode === "single_device"}
+              onClick={() => setMode("single_device")}
+              className={`surface-vellum rounded-2xl border p-4 text-left transition ${
+                mode === "single_device"
+                  ? "border-amber-400/70 shadow-sm"
+                  : "border-white/10 opacity-80 hover:border-white/25"
+              }`}
+            >
               <div className="flex items-center gap-2.5 text-amber-200">
                 <Users className="h-5 w-5" />
                 <span className="font-semibold">{t("modes.singleDevice")}</span>
@@ -196,27 +300,75 @@ export function SetupScreen() {
               <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
                 {t("modes.singleDeviceDesc")}
               </p>
-            </div>
+            </button>
 
-            <div
-              aria-disabled="true"
-              className="rounded-2xl border border-white/10 bg-[#10141f]/70 p-4 opacity-65"
+            <button
+              type="button"
+              id="mode-multi-device-btn"
+              aria-pressed={mode === "multi_device"}
+              onClick={() => setMode("multi_device")}
+              className={`surface-vellum rounded-2xl border p-4 text-left transition ${
+                mode === "multi_device"
+                  ? "border-amber-400/70 shadow-sm"
+                  : "border-white/10 opacity-80 hover:border-white/25"
+              }`}
             >
-              <div className="flex items-center justify-between gap-2 text-slate-300">
-                <div className="flex items-center gap-2.5">
-                  <Smartphone className="h-5 w-5 text-slate-400" />
-                  <span className="font-semibold">{t("modes.multiDevice")}</span>
-                </div>
-                <span className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                  {t("modes.comingSoon")}
-                </span>
+              <div className="flex items-center gap-2.5 text-amber-200">
+                <Smartphone className="h-5 w-5" />
+                <span className="font-semibold">{t("modes.multiDevice")}</span>
               </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
                 {t("modes.multiDeviceDesc")}
               </p>
-            </div>
+            </button>
           </div>
+
+          {/* Join Existing Room Bar (Multi-device mode) */}
+          {mode === "multi_device" && (
+            <form
+              onSubmit={(e) => void handleJoinRoomSubmit(e)}
+              className="surface-vellum flex flex-wrap items-center gap-2 rounded-2xl border border-amber-400/25 p-3.5"
+            >
+              <input
+                type="text"
+                value={joinRoomCode}
+                onChange={(e) => setJoinRoomCode(e.target.value)}
+                placeholder={t("modes.roomCodePlaceholder")}
+                aria-label={t("modes.joinRoom")}
+                className="min-h-12 flex-1 rounded-xl border border-white/15 bg-[#0b0f17] px-3.5 font-mono text-sm uppercase text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={joiningRoom}
+                className="min-h-12 rounded-xl border border-amber-400/45 bg-amber-500/15 px-5 text-sm font-bold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
+              >
+                {t("modes.joinRoom")}
+              </button>
+              {roomError && (
+                <p className="w-full text-xs text-rose-300">
+                  {roomError === "ROOM_NOT_FOUND" ? t("modes.roomNotFound") : t("modes.roomError")}
+                </p>
+              )}
+            </form>
+          )}
         </section>
+
+        {/* Active Linked Group Chip */}
+        {activeGroupName && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+            <span className="font-semibold">
+              {t("groups.linkedGroup", { name: activeGroupName })}
+            </span>
+            <button
+              type="button"
+              onClick={unlinkActiveGroup}
+              aria-label={t("groups.unlinkGroup")}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-white/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
         {/* Players Configuration */}
         <section className="surface-vellum space-y-4 rounded-2xl border border-white/10 p-4 sm:p-5">
@@ -469,11 +621,12 @@ export function SetupScreen() {
           <button
             type="button"
             id="start-match-btn"
-            onClick={handleStart}
-            className="flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-amber-500 px-6 text-base font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 active:scale-[0.99]"
+            disabled={joiningRoom}
+            onClick={() => void handleStart()}
+            className="flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-amber-500 px-6 text-base font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 active:scale-[0.99] disabled:opacity-60"
           >
             <Play className="h-5 w-5 fill-current" />
-            {t("setup.startMatch")}
+            {mode === "multi_device" ? t("modes.createRoom") : t("setup.startMatch")}
           </button>
         </div>
       </div>

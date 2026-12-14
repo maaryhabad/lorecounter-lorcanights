@@ -1,4 +1,5 @@
-import { ArrowRight, Play, Trophy } from "lucide-react";
+import { ArrowRight, CheckCircle2, CloudOff, Play, Save, Trophy } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatTimerSeconds } from "../../domain/timer.ts";
 import { useMatchStore } from "../store/matchStore.ts";
@@ -6,8 +7,14 @@ import { useMatchStore } from "../store/matchStore.ts";
 export function VictoryModal() {
   const { t } = useTranslation();
   const match = useMatchStore((s) => s.match);
+  const activeGroupId = useMatchStore((s) => s.activeGroupId);
+  const activeGroupName = useMatchStore((s) => s.activeGroupName);
+  const lastSaveResult = useMatchStore((s) => s.lastSaveResult);
+  const saveMatchToActiveGroup = useMatchStore((s) => s.saveMatchToActiveGroup);
   const continuePlaying = useMatchStore((s) => s.continuePlaying);
   const finishAndExit = useMatchStore((s) => s.finishAndExit);
+
+  const [saving, setSaving] = useState(false);
 
   if (match?.status !== "victory") return null;
 
@@ -18,6 +25,12 @@ export function VictoryModal() {
     Math.floor((Date.now() - new Date(match.startedAt).getTime()) / 1000),
   );
 
+  const handleSaveToGroup = async () => {
+    setSaving(true);
+    await saveMatchToActiveGroup();
+    setSaving(false);
+  };
+
   return (
     <div
       role="dialog"
@@ -25,7 +38,7 @@ export function VictoryModal() {
       aria-labelledby="victory-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="surface-vellum w-full max-w-lg rounded-2xl border border-amber-400/55 p-6 shadow-2xl">
+      <div className="surface-vellum max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-amber-400/55 p-6 shadow-2xl">
         <div className="flex flex-col items-center text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-300">
             <Trophy className="h-8 w-8" />
@@ -80,6 +93,34 @@ export function VictoryModal() {
             </div>
           ))}
         </div>
+
+        {/* Save to Recurring Group */}
+        {activeGroupId && (
+          <div className="mt-4">
+            {lastSaveResult === "synced" ? (
+              <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3 text-xs font-semibold text-emerald-200">
+                <CheckCircle2 className="h-4 w-4" />
+                {t("victory.savedSynced")}
+              </div>
+            ) : lastSaveResult === "queued" ? (
+              <div className="flex items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-xs font-semibold text-amber-200">
+                <CloudOff className="h-4 w-4" />
+                {t("victory.savedQueued")}
+              </div>
+            ) : (
+              <button
+                type="button"
+                id="save-match-group-btn"
+                disabled={saving}
+                onClick={() => void handleSaveToGroup()}
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-4 text-sm font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" />
+                {t("victory.saveToGroup", { name: activeGroupName ?? "" })}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Round Evolution Table */}
         {match.roundHistory.length > 0 && (

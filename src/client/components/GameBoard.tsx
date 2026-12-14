@@ -5,11 +5,14 @@ import {
   LayoutGrid,
   List,
   LogOut,
+  QrCode,
   Redo2,
   Sun,
   Undo2,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { canRedo, canUndo, getActivePlayer } from "../../domain/engine.ts";
@@ -20,6 +23,7 @@ import { useMatchStore } from "../store/matchStore.ts";
 import { EffectPickerModal } from "./EffectPickerModal.tsx";
 import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { PlayerPanel } from "./PlayerPanel.tsx";
+import { RoomShareModal } from "./RoomShareModal.tsx";
 import { TimerBar } from "./TimerBar.tsx";
 import { TriggerModal } from "./TriggerModal.tsx";
 import { VictoryModal } from "./VictoryModal.tsx";
@@ -48,6 +52,10 @@ export function GameBoard() {
   const wakeLock = useWakeLock();
 
   const match = useMatchStore((s) => s.match);
+  const roomCode = useMatchStore((s) => s.roomCode);
+  const roomStatus = useMatchStore((s) => s.roomStatus);
+  const connectedPeers = useMatchStore((s) => s.connectedPeers);
+  const setRoomShareOpen = useMatchStore((s) => s.setRoomShareOpen);
   const soundMuted = useMatchStore((s) => s.soundMuted);
   const layoutMode = useMatchStore((s) => s.layoutMode);
   const toggleMute = useMatchStore((s) => s.toggleMute);
@@ -97,6 +105,31 @@ export function GameBoard() {
               </p>
             </div>
           </div>
+
+          {/* Real-time Room Pill */}
+          {roomCode && (
+            <button
+              type="button"
+              data-testid="room-hud-badge"
+              onClick={() => setRoomShareOpen(true)}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition ${
+                roomStatus === "connected"
+                  ? "border-emerald-400/40 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20"
+                  : "border-amber-400/40 bg-amber-500/15 text-amber-200"
+              }`}
+            >
+              {roomStatus === "connected" ? (
+                <Wifi className="h-3.5 w-3.5" />
+              ) : (
+                <WifiOff className="h-3.5 w-3.5" />
+              )}
+              <span className="font-mono font-bold">{roomCode}</span>
+              <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px]">
+                {connectedPeers}
+              </span>
+              <QrCode className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           {/* Tournament Timer */}
           <TimerBar />
@@ -242,6 +275,7 @@ export function GameBoard() {
       <EffectPickerModal />
       <HistoryDrawer />
       <VictoryModal />
+      <RoomShareModal />
     </div>
   );
 }

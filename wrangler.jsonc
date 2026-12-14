@@ -26,6 +26,20 @@
       "migrations_dir": "./drizzle/migrations"
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MATCH_ROOM",
+        "class_name": "MatchRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["MatchRoom"]
+    }
+  ],
   "vars": {
     "APP_ENV": "production"
   }

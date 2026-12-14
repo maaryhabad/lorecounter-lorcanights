@@ -1,7 +1,11 @@
 import { Hono } from "hono";
+import { MatchRoom } from "./durable-objects/MatchRoom.ts";
 import { structuredLogger } from "./middleware/logger.ts";
+import { authRoutes } from "./routes/auth.ts";
 import { catalogRoutes } from "./routes/catalog.ts";
+import { groupRoutes } from "./routes/groups.ts";
 import { healthRoutes } from "./routes/health.ts";
+import { roomRoutes } from "./routes/rooms.ts";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -9,6 +13,9 @@ app.use("/api/*", structuredLogger);
 
 app.route("/api/health", healthRoutes);
 app.route("/api/catalog", catalogRoutes);
+app.route("/api/rooms", roomRoutes);
+app.route("/api/groups", groupRoutes);
+app.route("/api/auth", authRoutes);
 
 app.notFound((c) => {
   if (c.req.path.startsWith("/api/")) {
@@ -29,7 +36,7 @@ app.onError((err, c) => {
   return c.json({ error: "Internal server error" }, 500);
 });
 
-export { app };
+export { app, MatchRoom };
 
 export default {
   fetch: app.fetch,
