@@ -30,6 +30,7 @@ import type {
   InkColor,
   MatchConfig,
   MatchState,
+  PlayerDeck,
   SeatRotation,
   TriggerResolutionDecision,
   TurnDirection,
@@ -51,10 +52,20 @@ import {
 
 export type BoardLayoutMode = "tabletop" | "compact";
 
+export interface GroupDraftPlayer {
+  groupPlayerId: string;
+  name: string;
+  inks: InkColor[];
+  deckId?: string | null;
+  deckName?: string | null;
+  decks?: PlayerDeck[];
+}
+
 export interface GroupDraftLoad {
   groupId: string;
   groupName: string;
-  players: Array<{ groupPlayerId: string; name: string; inks: InkColor[] }>;
+  editPin?: string;
+  players: GroupDraftPlayer[];
 }
 
 interface MatchStoreState {
@@ -75,10 +86,14 @@ interface MatchStoreState {
   roomShareOpen: boolean;
   roomError: string | null;
 
-  // Phase 2: Recurring Groups & Sync Queue
+  // Phase 2 & 4: Recurring Groups, Player Decks, Multi-Round Sessions & Sync Queue
   activeGroupId: string | null;
   activeGroupName: string | null;
+  activeGroupEditPin: string | null;
   groupPlayerMap: Record<string, string>; // playerName lowercase -> groupPlayerId
+  groupPlayerDecks: Record<string, PlayerDeck[]>; // groupPlayerId -> saved decks
+  activeSessionId: string | null;
+  activeSessionRound: number;
   pendingGroupDraft: GroupDraftLoad | null;
   groupsModalOpen: boolean;
   pendingSyncCount: number;
@@ -131,6 +146,20 @@ interface MatchStoreState {
   applyGroupDraft: (draft: GroupDraftLoad) => void;
   clearPendingGroupDraft: () => void;
   unlinkActiveGroup: () => void;
+  refreshActiveGroupDecks: () => Promise<void>;
+  addPlayerDeckToActiveGroup: (
+    groupPlayerId: string,
+    input: { name: string; inks: InkColor[]; isDefault?: boolean; editPin?: string },
+  ) => Promise<PlayerDeck | null>;
+  startRematchWithDecks: (
+    selections: Array<{
+      playerId: string;
+      deckId: string | null;
+      deckName: string | null;
+      inks: InkColor[];
+    }>,
+    options?: { startingPlayerIndex?: number },
+  ) => Promise<void>;
 }
 
 const ROTATION_STEPS: readonly SeatRotation[] = [0, 90, 180, 270];
@@ -200,7 +229,11 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
 
   activeGroupId: null,
   activeGroupName: null,
+  activeGroupEditPin: null,
   groupPlayerMap: {},
+  groupPlayerDecks: {},
+  activeSessionId: null,
+  activeSessionRound: 1,
   pendingGroupDraft: null,
   groupsModalOpen: false,
   pendingSyncCount: 0,
@@ -565,14 +598,19 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       targetLore: match.targetLore,
       totalRounds: match.roundNumber,
       durationSeconds,
+      sessionId: match.sessionId ?? get().activeSessionId ?? null,
+      sessionRoundNumber:
+        match.sessionRoundNumber ?? (get().activeSessionId ? get().activeSessionRound : null),
       startedAt: match.startedAt,
       finishedAt,
       effectsSummary,
       participants: match.players.map((p) => ({
         id: `${match.id}_${p.id}`,
-        groupPlayerId: groupPlayerMap[p.name.trim().toLowerCase()] ?? null,
+        groupPlayerId: p.groupPlayerId ?? groupPlayerMap[p.name.trim().toLowerCase()] ?? null,
         playerName: p.name,
         inks: p.inks,
+        deckId: p.deckId ?? null,
+        deckName: p.deckName ?? null,
         finalLore: p.lore,
         seatOrder: p.seatOrder,
         isWinner: p.id === resolvedWinnerId,
@@ -722,13 +760,21 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
 
   applyGroupDraft: (draft) => {
     const map: Record<string, string> = {};
+    const decksMap: Record<string, PlayerDeck[]> = {};
     for (const p of draft.players) {
       map[p.name.trim().toLowerCase()] = p.groupPlayerId;
+      if (p.decks) {
+        decksMap[p.groupPlayerId] = p.decks;
+      }
     }
     set({
       activeGroupId: draft.groupId,
       activeGroupName: draft.groupName,
+      activeGroupEditPin: draft.editPin?.trim() || get().activeGroupEditPin,
       groupPlayerMap: map,
+      groupPlayerDecks: decksMap,
+      activeSessionId: null,
+      activeSessionRound: 1,
       pendingGroupDraft: draft,
       groupsModalOpen: false,
     });
@@ -740,6 +786,154 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     set({
       activeGroupId: null,
       activeGroupName: null,
+      activeGroupEditPin: null,
       groupPlayerMap: {},
+      groupPlayerDecks: {},
+      activeSessionId: null,
+      activeSessionRound: 1,
     }),
+
+  refreshActiveGroupDecks: async () => {
+    const groupId = get().activeGroupId;
+    if (!groupId) return;
+    try {
+      const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        group?: {
+          players?: Array<{ id: string; displayName: string; decks?: PlayerDeck[] }>;
+        };
+      };
+      const decksMap: Record<string, PlayerDeck[]> = {};
+      const playerMap: Record<string, string> = { ...get().groupPlayerMap };
+      for (const p of data.group?.players ?? []) {
+        decksMap[p.id] = p.decks ?? [];
+        playerMap[p.displayName.trim().toLowerCase()] = p.id;
+      }
+      set({ groupPlayerDecks: decksMap, groupPlayerMap: playerMap });
+    } catch {
+      // Offline — keep cached decks
+    }
+  },
+
+  addPlayerDeckToActiveGroup: async (groupPlayerId, input) => {
+    const groupId = get().activeGroupId;
+    if (!groupId) return null;
+    const pin = input.editPin?.trim() || get().activeGroupEditPin;
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (pin) headers["X-Group-Pin"] = pin;
+
+    try {
+      const res = await fetch(
+        `/api/groups/${encodeURIComponent(groupId)}/players/${encodeURIComponent(groupPlayerId)}/decks`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            name: input.name.trim(),
+            inks: input.inks,
+            isDefault: Boolean(input.isDefault),
+          }),
+        },
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as { deck?: PlayerDeck };
+      if (!data.deck) return null;
+      const prevDecks = get().groupPlayerDecks[groupPlayerId] ?? [];
+      const nextDecks = input.isDefault
+        ? [data.deck, ...prevDecks.map((d) => ({ ...d, isDefault: false }))]
+        : [...prevDecks, data.deck];
+      set({
+        activeGroupEditPin: pin ?? get().activeGroupEditPin,
+        groupPlayerDecks: {
+          ...get().groupPlayerDecks,
+          [groupPlayerId]: nextDecks,
+        },
+      });
+      return data.deck;
+    } catch {
+      return null;
+    }
+  },
+
+  startRematchWithDecks: async (selections, options = {}) => {
+    const { match: prevMatch, activeGroupId, lastSaveResult, roomCode } = get();
+    if (!prevMatch) return;
+
+    // Ensure session ID exists for multi-round tracking if a group is linked
+    let sessionId = prevMatch.sessionId ?? get().activeSessionId;
+    const currentRound = prevMatch.sessionRoundNumber ?? get().activeSessionRound ?? 1;
+
+    if (activeGroupId && !sessionId) {
+      try {
+        const res = await fetch(`/api/groups/${encodeURIComponent(activeGroupId)}/sessions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { session?: { id: string } };
+          sessionId = data.session?.id ?? null;
+        }
+      } catch {
+        // Offline fallback session id
+        sessionId = `ses_local_${Date.now()}`;
+      }
+      if (sessionId) {
+        set({
+          activeSessionId: sessionId,
+          activeSessionRound: currentRound,
+          match: {
+            ...prevMatch,
+            sessionId,
+            sessionRoundNumber: currentRound,
+          },
+        });
+      }
+    }
+
+    // Auto-save finished match to group if linked and not yet saved
+    if (activeGroupId && lastSaveResult === "idle") {
+      await get().saveMatchToActiveGroup();
+    }
+
+    const selectionMap = new Map(selections.map((s) => [s.playerId, s]));
+    const nextRoundNumber = currentRound + 1;
+
+    const nextConfig: MatchConfig = {
+      mode: roomCode ? "multi_device" : "single_device",
+      targetLore: prevMatch.targetLore,
+      startingPlayerIndex:
+        options.startingPlayerIndex !== undefined
+          ? options.startingPlayerIndex
+          : (prevMatch.startingPlayerIndex + 1) % prevMatch.players.length,
+      turnDirection: prevMatch.turnDirection ?? "clockwise",
+      sessionId: sessionId ?? null,
+      sessionRoundNumber: nextRoundNumber,
+      timerDurationSeconds: prevMatch.timer.durationSeconds,
+      timerWarningSeconds: prevMatch.timer.warningThresholdSeconds,
+      extraTurnsEnabled: prevMatch.timer.extraTurnsEnabled,
+      extraTurnsMax: prevMatch.timer.extraTurnsMax,
+      players: prevMatch.players.map((p) => {
+        const chosen = selectionMap.get(p.id);
+        return {
+          name: p.name,
+          inks: chosen ? chosen.inks : p.inks,
+          rotation: p.rotation,
+          groupPlayerId:
+            p.groupPlayerId ?? get().groupPlayerMap[p.name.trim().toLowerCase()] ?? null,
+          deckId: chosen ? chosen.deckId : (p.deckId ?? null),
+          deckName: chosen ? chosen.deckName : (p.deckName ?? null),
+        };
+      }),
+    };
+
+    set({ activeSessionId: sessionId ?? null, activeSessionRound: nextRoundNumber });
+
+    if (roomCode) {
+      await get().createOnlineRoom(nextConfig);
+    } else {
+      get().startNewMatch(nextConfig);
+    }
+  },
 }));

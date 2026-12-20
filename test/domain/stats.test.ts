@@ -142,6 +142,7 @@ describe("domain/stats — Group Statistics & Filters", () => {
       avgDurationSeconds: 0,
       leaderboard: [],
       inkStats: [],
+      deckStats: [],
     });
   });
 
@@ -164,6 +165,87 @@ describe("domain/stats — Group Statistics & Filters", () => {
     expect(rubyAmethyst?.matchesPlayed).toBe(2);
     expect(rubyAmethyst?.wins).toBe(1);
     expect(rubyAmethyst?.winRate).toBe(50);
+  });
+
+  it("aggregates deckStats when participants record deckId or deckName", () => {
+    const deckMatches: StoredMatchRecord[] = [
+      {
+        id: "dm1",
+        groupId: "g1",
+        mode: "single_device",
+        targetLore: 20,
+        totalRounds: 6,
+        durationSeconds: 600,
+        startedAt: "2026-12-10T18:00:00.000Z",
+        finishedAt: "2026-12-10T18:10:00.000Z",
+        effectsSummary: [],
+        participants: [
+          {
+            id: "dp1",
+            groupPlayerId: "gp1",
+            playerName: "Ana",
+            inks: ["ruby", "amethyst"],
+            deckId: "dck_1",
+            deckName: "Bounce Control",
+            finalLore: 20,
+            seatOrder: 0,
+            isWinner: true,
+          },
+          {
+            id: "dp2",
+            groupPlayerId: "gp2",
+            playerName: "Beto",
+            inks: ["amber", "steel"],
+            deckId: null,
+            deckName: "Steelsong",
+            finalLore: 12,
+            seatOrder: 1,
+            isWinner: false,
+          },
+        ],
+      },
+      {
+        id: "dm2",
+        groupId: "g1",
+        mode: "single_device",
+        targetLore: 20,
+        totalRounds: 7,
+        durationSeconds: 700,
+        startedAt: "2026-12-10T18:20:00.000Z",
+        finishedAt: "2026-12-10T18:32:00.000Z",
+        effectsSummary: [],
+        participants: [
+          {
+            id: "dp3",
+            groupPlayerId: "gp1",
+            playerName: "Ana",
+            inks: ["ruby", "amethyst"],
+            deckId: "dck_1",
+            deckName: "Bounce Control",
+            finalLore: 16,
+            seatOrder: 0,
+            isWinner: false,
+          },
+          {
+            id: "dp4",
+            groupPlayerId: "gp2",
+            playerName: "Beto",
+            inks: ["amber", "steel"],
+            deckId: null,
+            deckName: "Steelsong",
+            finalLore: 20,
+            seatOrder: 1,
+            isWinner: true,
+          },
+        ],
+      },
+    ];
+
+    const stats = computeGroupStats(deckMatches);
+    expect(stats.deckStats).toHaveLength(2);
+    expect(stats.deckStats[0]?.wins).toBe(1);
+    expect(stats.deckStats[0]?.matchesPlayed).toBe(2);
+    expect(stats.deckStats[0]?.winRate).toBe(50);
   });
 });
 

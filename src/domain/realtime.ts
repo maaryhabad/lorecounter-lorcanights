@@ -107,12 +107,30 @@ export const addGroupPlayerSchema = z.object({
   avatarColor: z.string().trim().max(24).optional().default("#d99b26"),
 });
 
+export const createPlayerDeckSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  inks: z.array(inkColorSchema).min(1).max(2),
+  isDefault: z.boolean().optional().default(false),
+});
+
+export const updatePlayerDeckSchema = z.object({
+  name: z.string().trim().min(1).max(60).optional(),
+  inks: z.array(inkColorSchema).min(1).max(2).optional(),
+  isDefault: z.boolean().optional(),
+});
+
+export const createGroupSessionSchema = z.object({
+  name: z.string().trim().max(80).optional(),
+});
+
 export const saveGroupMatchSchema = z.object({
   id: z.string().min(1).max(80),
   mode: z.enum(["single_device", "multi_device"]),
   targetLore: z.number().int().min(1).max(200),
   totalRounds: z.number().int().min(1).max(500),
   durationSeconds: z.number().int().min(0).max(86400),
+  sessionId: z.string().min(1).max(80).nullable().optional(),
+  sessionRoundNumber: z.number().int().min(1).max(200).nullable().optional(),
   startedAt: z.string().min(1),
   finishedAt: z.string().min(1),
   effectsSummary: z.array(z.string().max(120)).max(50).optional().default([]),
@@ -123,6 +141,8 @@ export const saveGroupMatchSchema = z.object({
         groupPlayerId: z.string().min(1).max(80).nullable().optional(),
         playerName: z.string().trim().min(1).max(32),
         inks: z.array(inkColorSchema).max(2),
+        deckId: z.string().min(1).max(80).nullable().optional(),
+        deckName: z.string().trim().max(60).nullable().optional(),
         finalLore: z.number().int().min(0).max(500),
         seatOrder: z.number().int().min(0).max(10),
         isWinner: z.boolean(),

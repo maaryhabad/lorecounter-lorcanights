@@ -86,7 +86,16 @@ export function SetupScreen() {
     setDraftPlayers((prev) =>
       prev.map((slot, idx) => {
         const gp = loaded[idx];
-        return gp ? { ...slot, name: gp.name, inks: gp.inks } : slot;
+        return gp
+          ? {
+              ...slot,
+              name: gp.name,
+              inks: gp.inks,
+              groupPlayerId: gp.groupPlayerId,
+              deckId: gp.deckId ?? null,
+              deckName: gp.deckName ?? null,
+            }
+          : slot;
       }),
     );
     setStartingIndex(0);

@@ -5,6 +5,8 @@ export interface StoredMatchParticipant {
   groupPlayerId: string | null;
   playerName: string;
   inks: InkColor[];
+  deckId?: string | null;
+  deckName?: string | null;
   finalLore: number;
   seatOrder: number;
   isWinner: boolean;
@@ -17,6 +19,8 @@ export interface StoredMatchRecord {
   targetLore: number;
   totalRounds: number;
   durationSeconds: number;
+  sessionId?: string | null;
+  sessionRoundNumber?: number | null;
   startedAt: string;
   finishedAt: string;
   effectsSummary: string[];
@@ -51,12 +55,23 @@ export interface InkPairStatEntry {
   winRate: number;
 }
 
+export interface DeckStatEntry {
+  deckKey: string;
+  deckId: string | null;
+  deckName: string;
+  inks: InkColor[];
+  matchesPlayed: number;
+  wins: number;
+  winRate: number;
+}
+
 export interface GroupStatsSummary {
   totalMatches: number;
   avgRounds: number;
   avgDurationSeconds: number;
   leaderboard: PlayerRankingEntry[];
   inkStats: InkPairStatEntry[];
+  deckStats: DeckStatEntry[];
 }
 
 const PERIOD_DAYS: Record<Exclude<StatsPeriodFilter, "all">, number> = {
@@ -108,6 +123,7 @@ export function computeGroupStats(
       avgDurationSeconds: 0,
       leaderboard: [],
       inkStats: [],
+      deckStats: [],
     };
   }
 
@@ -128,6 +144,17 @@ export function computeGroupStats(
   const inkMap = new Map<
     string,
     {
+      inks: InkColor[];
+      matchesPlayed: number;
+      wins: number;
+    }
+  >();
+
+  const deckMap = new Map<
+    string,
+    {
+      deckId: string | null;
+      deckName: string;
       inks: InkColor[];
       matchesPlayed: number;
       wins: number;
@@ -172,6 +199,25 @@ export function computeGroupStats(
           });
         }
       }
+
+      const trimmedDeck = participant.deckName?.trim();
+      if (trimmedDeck) {
+        const deckKey = participant.deckId ?? `name:${trimmedDeck.toLowerCase()}`;
+        const existingDeck = deckMap.get(deckKey);
+        if (existingDeck) {
+          existingDeck.matchesPlayed += 1;
+          existingDeck.wins += participant.isWinner ? 1 : 0;
+          existingDeck.deckName = trimmedDeck;
+        } else {
+          deckMap.set(deckKey, {
+            deckId: participant.deckId ?? null,
+            deckName: trimmedDeck,
+            inks: [...new Set(participant.inks)].sort() as InkColor[],
+            matchesPlayed: 1,
+            wins: participant.isWinner ? 1 : 0,
+          });
+        }
+      }
     }
   }
 
@@ -206,11 +252,28 @@ export function computeGroupStats(
       return b.matchesPlayed - a.matchesPlayed;
     });
 
+  const deckStats: DeckStatEntry[] = [...deckMap.entries()]
+    .map(([deckKey, entry]) => ({
+      deckKey,
+      deckId: entry.deckId,
+      deckName: entry.deckName,
+      inks: entry.inks,
+      matchesPlayed: entry.matchesPlayed,
+      wins: entry.wins,
+      winRate: Number(((entry.wins / entry.matchesPlayed) * 100).toFixed(1)),
+    }))
+    .sort((a, b) => {
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      if (b.winRate !== a.winRate) return b.winRate - a.winRate;
+      return b.matchesPlayed - a.matchesPlayed;
+    });
+
   return {
     totalMatches: filtered.length,
     avgRounds: Number((totalRounds / filtered.length).toFixed(1)),
     avgDurationSeconds: Math.round(totalDuration / filtered.length),
     leaderboard,
     inkStats,
+    deckStats,
   };
 }
