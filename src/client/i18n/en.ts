@@ -3,8 +3,6 @@ export const en = {
     title: "Lorcanights",
     subtitle: "Lore Counter • Disney Lorcana TCG",
     offlineReady: "Offline-ready",
-    signInGoogle: "Sign in with Google",
-    signOut: "Sign out",
   },
   modes: {
     title: "Match Mode",

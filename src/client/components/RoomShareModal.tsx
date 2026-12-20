@@ -1,5 +1,4 @@
 import { Check, Copy, Users, Wifi, X } from "lucide-react";
-import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMatchStore } from "../store/matchStore.ts";
@@ -23,14 +22,17 @@ export function RoomShareModal() {
   useEffect(() => {
     if (!open || !shareUrl) return;
     let active = true;
-    void QRCode.toDataURL(shareUrl, {
-      width: 220,
-      margin: 2,
-      color: {
-        dark: "#090b10",
-        light: "#f8fafc",
-      },
-    })
+    void import("qrcode")
+      .then((QRCode) =>
+        QRCode.default.toDataURL(shareUrl, {
+          width: 220,
+          margin: 2,
+          color: {
+            dark: "#090b10",
+            light: "#f8fafc",
+          },
+        }),
+      )
       .then((url) => {
         if (active) setQrDataUrl(url);
       })

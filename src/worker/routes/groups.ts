@@ -15,7 +15,6 @@ import {
 import type { InkColor, MatchMode } from "../../domain/types.ts";
 import { hashPin, verifyPin } from "../lib/crypto.ts";
 import { rateLimit } from "../middleware/rateLimit.ts";
-import { readSessionUser } from "./auth.ts";
 
 export interface GroupRow {
   id: string;
@@ -87,19 +86,6 @@ async function authorizeGroupEdit(
     return { authorized: true };
   }
 
-  // Authenticated Google owner of the group bypasses PIN prompt
-  const user = await readSessionUser(c);
-  if (user) {
-    const membership = await c.env.DB.prepare(
-      "SELECT role FROM group_memberships WHERE user_id = ? AND group_id = ?",
-    )
-      .bind(user.id, group.id)
-      .first<{ role: string }>();
-    if (membership?.role === "owner") {
-      return { authorized: true };
-    }
-  }
-
   const providedPin = c.req.header("x-group-pin");
   if (!providedPin) {
     return { authorized: false, error: "Edit PIN required" };
@@ -168,7 +154,6 @@ async function loadGroupMatches(db: D1Database, groupId: string): Promise<Stored
 export const groupRoutes = new Hono<{ Bindings: Env }>();
 
 groupRoutes.get("/", async (c) => {
-  const user = await readSessionUser(c);
   const codesParam = c.req.query("codes") ?? "";
   const codes = codesParam
     .split(",")
@@ -177,21 +162,6 @@ groupRoutes.get("/", async (c) => {
     .slice(0, 20);
 
   const groupsMap = new Map<string, GroupRow>();
-
-  if (user) {
-    const userGroups = await c.env.DB.prepare(
-      `SELECT g.id, g.invite_code, g.name, g.edit_pin_hash, g.created_at
-       FROM groups g
-       INNER JOIN group_memberships gm ON gm.group_id = g.id
-       WHERE gm.user_id = ?
-       ORDER BY g.created_at DESC`,
-    )
-      .bind(user.id)
-      .all<GroupRow>();
-    for (const g of userGroups.results ?? []) {
-      groupsMap.set(g.id, g);
-    }
-  }
 
   for (const code of codes) {
     const found = await findGroup(c.env.DB, code);
@@ -238,15 +208,6 @@ groupRoutes.post(
       .bind(id, inviteCode, parsed.data.name, editPinHash, now)
       .run();
 
-    const user = await readSessionUser(c);
-    if (user) {
-      await c.env.DB.prepare(
-        "INSERT OR IGNORE INTO group_memberships (user_id, group_id, role, created_at) VALUES (?, ?, 'owner', ?)",
-      )
-        .bind(user.id, id, now)
-        .run();
-    }
-
     const createdPlayers = [];
     for (const player of parsed.data.players) {
       const playerId = createId("gpl", cryptoRng);
@@ -291,16 +252,6 @@ groupRoutes.get("/:codeOrId", async (c) => {
   const group = await findGroup(c.env.DB, c.req.param("codeOrId"));
   if (!group) {
     return c.json({ error: "Group not found" }, 404);
-  }
-
-  // If authenticated Google user opens a group by invite code, link membership for multi-device sync
-  const user = await readSessionUser(c);
-  if (user) {
-    await c.env.DB.prepare(
-      "INSERT OR IGNORE INTO group_memberships (user_id, group_id, role, created_at) VALUES (?, ?, 'member', ?)",
-    )
-      .bind(user.id, group.id, new Date().toISOString())
-      .run();
   }
 
   const playersRes = await c.env.DB.prepare(

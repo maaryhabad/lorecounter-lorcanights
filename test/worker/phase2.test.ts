@@ -237,18 +237,4 @@ describe("Phase 2 Workers Integration — Durable Objects Rooms, Groups, Stats &
     );
     expect(delOk.status).toBe(200);
   });
-
-  it("handles optional Google OAuth gracefully when secrets are absent", async () => {
-    const meRes = await SELF.fetch("http://example.com/api/auth/me");
-    expect(meRes.status).toBe(200);
-    const me = (await meRes.json()) as { configured: boolean; user: unknown };
-    expect(me.configured).toBe(false);
-    expect(me.user).toBeNull();
-
-    const googleRes = await SELF.fetch("http://example.com/api/auth/google");
-    expect(googleRes.status).toBe(503);
-
-    const logoutRes = await SELF.fetch("http://example.com/api/auth/logout", { method: "POST" });
-    expect(logoutRes.status).toBe(200);
-  });
 });

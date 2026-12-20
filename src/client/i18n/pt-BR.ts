@@ -3,8 +3,6 @@ export const ptBR = {
     title: "Lorcanights",
     subtitle: "Contador de Lore • Disney Lorcana TCG",
     offlineReady: "Offline-ready",
-    signInGoogle: "Entrar com Google",
-    signOut: "Sair",
   },
   modes: {
     title: "Modo de Partida",

@@ -1,5 +1,5 @@
 import { Camera, Plus, Search, Sparkles, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchCatalog } from "../../domain/search.ts";
 import type {
@@ -13,7 +13,10 @@ import type {
 } from "../../domain/types.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
-import { CardScannerPanel } from "./CardScannerPanel.tsx";
+
+const CardScannerPanel = lazy(() =>
+  import("./CardScannerPanel.tsx").then((m) => ({ default: m.CardScannerPanel })),
+);
 
 const CARD_TYPES: readonly CardType[] = ["Location", "Character", "Action", "Item"];
 
@@ -192,10 +195,18 @@ export function EffectPickerModal() {
         </div>
 
         {tab === "camera" ? (
-          <CardScannerPanel
-            onAttachTemplate={handleAttachTemplate}
-            onAttachGeneric={handleAttachGenericCard}
-          />
+          <Suspense
+            fallback={
+              <div className="py-10 text-center text-xs text-slate-400">
+                {t("scanner.initializing")}
+              </div>
+            }
+          >
+            <CardScannerPanel
+              onAttachTemplate={handleAttachTemplate}
+              onAttachGeneric={handleAttachGenericCard}
+            />
+          </Suspense>
         ) : tab === "catalog" ? (
           <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
             {/* Search Input */}

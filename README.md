@@ -32,10 +32,8 @@ npm run deploy:dry-run
 npm run deploy
 ```
 
-## Secrets para CI/CD & OAuth
+## Secrets para CI/CD
 
 - **GitHub Actions Repository Secrets:**
   - `CLOUDFLARE_API_TOKEN` (_Workers Scripts: Edit_, _D1: Edit_, _Account Settings: Read_)
   - `CLOUDFLARE_ACCOUNT_ID` (`454175c928b636734d4fd09c073cdb2c`)
-- **Cloudflare Worker Secrets (opcionais, apenas para ativar login com Google):**
-  - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`

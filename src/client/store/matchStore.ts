@@ -47,13 +47,6 @@ import {
 
 export type BoardLayoutMode = "tabletop" | "compact";
 
-export interface AuthUserClient {
-  id: string;
-  email: string;
-  displayName: string;
-  avatarUrl: string | null;
-}
-
 export interface GroupDraftLoad {
   groupId: string;
   groupName: string;
@@ -78,7 +71,7 @@ interface MatchStoreState {
   roomShareOpen: boolean;
   roomError: string | null;
 
-  // Phase 2: Recurring Groups, Sync Queue & Optional Google Auth
+  // Phase 2: Recurring Groups & Sync Queue
   activeGroupId: string | null;
   activeGroupName: string | null;
   groupPlayerMap: Record<string, string>; // playerName lowercase -> groupPlayerId
@@ -86,8 +79,6 @@ interface MatchStoreState {
   groupsModalOpen: boolean;
   pendingSyncCount: number;
   lastSaveResult: "idle" | "synced" | "queued";
-  authConfigured: boolean;
-  authUser: AuthUserClient | null;
 
   hydrate: () => Promise<void>;
   startNewMatch: (config: MatchConfig) => void;
@@ -131,7 +122,6 @@ interface MatchStoreState {
   applyGroupDraft: (draft: GroupDraftLoad) => void;
   clearPendingGroupDraft: () => void;
   unlinkActiveGroup: () => void;
-  logoutGoogle: () => Promise<void>;
 }
 
 const ROTATION_STEPS: readonly SeatRotation[] = [0, 90, 180, 270];
@@ -205,8 +195,6 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   groupsModalOpen: false,
   pendingSyncCount: 0,
   lastSaveResult: "idle",
-  authConfigured: false,
-  authUser: null,
 
   hydrate: async () => {
     if (hasHydrated) return;
@@ -252,16 +240,6 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       flushPendingMatches().then(({ remaining }) => {
         set({ pendingSyncCount: remaining });
       }),
-      fetch("/api/auth/me")
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { configured?: boolean; user?: AuthUserClient | null } | null) => {
-          if (data) {
-            set({
-              authConfigured: Boolean(data.configured),
-              authUser: data.user ?? null,
-            });
-          }
-        }),
     ]);
   },
 
@@ -717,13 +695,4 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       activeGroupName: null,
       groupPlayerMap: {},
     }),
-
-  logoutGoogle: async () => {
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } catch {
-      // ignore
-    }
-    set({ authUser: null });
-  },
 }));

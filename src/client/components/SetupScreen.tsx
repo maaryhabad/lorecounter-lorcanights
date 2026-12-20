@@ -6,8 +6,6 @@ import {
   Dices,
   FolderHeart,
   Globe,
-  LogIn,
-  LogOut,
   Play,
   RotateCcw,
   Shuffle,
@@ -58,9 +56,6 @@ export function SetupScreen() {
   const pendingGroupDraft = useMatchStore((s) => s.pendingGroupDraft);
   const clearPendingGroupDraft = useMatchStore((s) => s.clearPendingGroupDraft);
   const pendingSyncCount = useMatchStore((s) => s.pendingSyncCount);
-  const authConfigured = useMatchStore((s) => s.authConfigured);
-  const authUser = useMatchStore((s) => s.authUser);
-  const logoutGoogle = useMatchStore((s) => s.logoutGoogle);
 
   const [mode, setMode] = useState<MatchMode>("single_device");
   const [joinRoomCode, setJoinRoomCode] = useState("");
@@ -212,27 +207,6 @@ export function SetupScreen() {
               <FolderHeart className="h-4 w-4" />
               <span>{t("groups.button")}</span>
             </button>
-
-            {authUser ? (
-              <button
-                type="button"
-                onClick={() => void logoutGoogle()}
-                className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/10 bg-[#141926] px-3 text-xs font-medium text-slate-200 hover:border-rose-400/40"
-              >
-                <span className="max-w-24 truncate">{authUser.displayName}</span>
-                <LogOut className="h-3.5 w-3.5 text-slate-400" />
-              </button>
-            ) : (
-              authConfigured && (
-                <a
-                  href="/api/auth/google"
-                  className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-3 text-xs font-semibold text-slate-100 hover:border-amber-400/40"
-                >
-                  <LogIn className="h-3.5 w-3.5 text-amber-300" />
-                  <span>{t("app.signInGoogle")}</span>
-                </a>
-              )
-            )}
 
             <button
               type="button"
