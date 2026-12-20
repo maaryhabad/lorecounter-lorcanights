@@ -61,7 +61,12 @@ export const INK_THEMES: Record<InkColor, InkTheme> = {
 };
 
 export function getPlayerPanelGradient(inks: readonly InkColor[]): string {
-  const first = inks[0] ? INK_THEMES[inks[0]].softBg : "rgba(229, 179, 75, 0.08)";
-  const second = inks[1] ? INK_THEMES[inks[1]].softBg : "rgba(15, 23, 42, 0.02)";
-  return `radial-gradient(circle at 12% 8%, ${first}, transparent 58%), radial-gradient(circle at 88% 92%, ${second}, transparent 55%), linear-gradient(180deg, #141926 0%, #0d111a 100%)`;
+  const primaryHex = inks[0] ? INK_THEMES[inks[0]].hex : "#e5b34b";
+  const secondaryHex = inks[1] ? INK_THEMES[inks[1]].hex : primaryHex;
+  return [
+    `radial-gradient(ellipse at 18% 12%, ${primaryHex}33 0%, transparent 56%)`,
+    `radial-gradient(ellipse at 85% 88%, ${secondaryHex}2e 0%, transparent 58%)`,
+    `radial-gradient(circle at 50% 50%, rgba(248, 216, 124, 0.05) 0%, transparent 65%)`,
+    "linear-gradient(165deg, #151c30 0%, #0d1221 52%, #090d18 100%)",
+  ].join(", ");
 }
