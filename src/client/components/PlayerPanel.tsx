@@ -100,8 +100,13 @@ export function PlayerPanel({
               </span>
             )}
           </div>
-          {player.inks.length > 0 && (
+          {(player.inks.length > 0 || player.deckName) && (
             <div className="flex flex-wrap items-center gap-1.5">
+              {player.deckName && (
+                <span className="inline-flex items-center rounded-md border border-amber-400/30 bg-amber-500/12 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                  {player.deckName}
+                </span>
+              )}
               {player.inks.map((ink) => {
                 const theme = INK_THEMES[ink];
                 return (

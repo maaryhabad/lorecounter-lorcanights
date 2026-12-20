@@ -1,8 +1,9 @@
-import { ArrowRight, CheckCircle2, CloudOff, Play, Save, Trophy } from "lucide-react";
+import { ArrowRight, CheckCircle2, CloudOff, Play, RefreshCw, Save, Trophy } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatTimerSeconds } from "../../domain/timer.ts";
 import { useMatchStore } from "../store/matchStore.ts";
+import { RematchModal } from "./RematchModal.tsx";
 
 export function VictoryModal() {
   const { t } = useTranslation();
@@ -15,6 +16,7 @@ export function VictoryModal() {
   const finishAndExit = useMatchStore((s) => s.finishAndExit);
 
   const [saving, setSaving] = useState(false);
+  const [rematchOpen, setRematchOpen] = useState(false);
 
   if (match?.status !== "victory") return null;
 
@@ -86,9 +88,12 @@ export function VictoryModal() {
                   : "border-white/10 bg-[#0b0f17] text-slate-200"
               }`}
             >
-              <span className="text-sm font-semibold">
-                {idx + 1}. {p.name}
-              </span>
+              <div className="min-w-0">
+                <span className="text-sm font-semibold">
+                  {idx + 1}. {p.name}
+                </span>
+                {p.deckName && <span className="ml-2 text-xs text-slate-400">({p.deckName})</span>}
+              </div>
               <span className="lore-numeral text-xl font-bold">{p.lore}</span>
             </div>
           ))}
@@ -157,25 +162,40 @@ export function VictoryModal() {
           </div>
         )}
 
-        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+        {/* Primary Post-Match Action: Rematch / Next Round with Same Group */}
+        <div className="mt-5 space-y-2">
           <button
             type="button"
-            onClick={continuePlaying}
-            className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-4 text-sm font-semibold text-slate-100 hover:border-amber-400/40"
+            id="rematch-same-group-btn"
+            onClick={() => setRematchOpen(true)}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 hover:bg-amber-400"
           >
-            <Play className="h-4 w-4" />
-            {t("victory.continuePlaying")}
+            <RefreshCw className="h-4 w-4" />
+            {t("rematch.button")}
           </button>
-          <button
-            type="button"
-            onClick={finishAndExit}
-            className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 hover:bg-amber-400"
-          >
-            {t("victory.finishNewMatch")}
-            <ArrowRight className="h-4 w-4" />
-          </button>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={continuePlaying}
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-4 text-sm font-semibold text-slate-100 hover:border-amber-400/40"
+            >
+              <Play className="h-4 w-4" />
+              {t("victory.continuePlaying")}
+            </button>
+            <button
+              type="button"
+              onClick={finishAndExit}
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-4 text-sm font-semibold text-slate-200 hover:border-amber-400/40"
+            >
+              {t("victory.finishNewMatch")}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
+
+      <RematchModal open={rematchOpen} match={match} onClose={() => setRematchOpen(false)} />
     </div>
   );
 }

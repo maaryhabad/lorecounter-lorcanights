@@ -105,6 +105,14 @@ export function GameBoard() {
                 <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-300">
                   {t("board.turn", { turn: match.turnNumber })}
                 </span>
+                {match.sessionRoundNumber && (
+                  <span
+                    data-testid="session-round-badge"
+                    className="rounded border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200"
+                  >
+                    {t("decks.sessionRound", { round: match.sessionRoundNumber })}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-400">
                 {t("board.activeTurn")}:{" "}
