@@ -62,6 +62,18 @@ export const roomActionSchema = z.discriminatedUnion("type", [
     elapsedSeconds: z.number().int().min(1).max(60).optional().default(1),
   }),
   z.object({
+    type: z.literal("SWAP_SEATS"),
+    indexA: z.number().int().min(0).max(4),
+    indexB: z.number().int().min(0).max(4),
+  }),
+  z.object({
+    type: z.literal("SHUFFLE_SEATS"),
+  }),
+  z.object({
+    type: z.literal("SET_TURN_DIRECTION"),
+    direction: z.enum(["clockwise", "counterclockwise"]),
+  }),
+  z.object({
     type: z.literal("PING"),
   }),
 ]);

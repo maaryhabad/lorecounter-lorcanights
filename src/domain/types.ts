@@ -13,6 +13,18 @@ export type MatchMode = "single_device" | "multi_device";
 
 export type SeatRotation = 0 | 90 | 180 | 270;
 
+export type TurnDirection = "clockwise" | "counterclockwise";
+
+export interface PlayerDeck {
+  id: string;
+  groupPlayerId: string;
+  name: string;
+  inks: InkColor[];
+  isDefault: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type TriggerPhase = "START_OF_TURN" | "END_OF_TURN" | "ON_EVENT" | "PASSIVE";
 
 export type DurationType =
@@ -61,6 +73,9 @@ export interface PlayerConfig {
   name: string;
   inks: InkColor[];
   rotation?: SeatRotation;
+  groupPlayerId?: string | null;
+  deckId?: string | null;
+  deckName?: string | null;
 }
 
 export interface Player {
@@ -70,6 +85,9 @@ export interface Player {
   lore: number;
   seatOrder: number;
   rotation: SeatRotation;
+  groupPlayerId?: string | null;
+  deckId?: string | null;
+  deckName?: string | null;
 }
 
 export interface ActiveEffect {
@@ -180,6 +198,7 @@ export interface MatchSnapshot {
   players: Player[];
   activePlayerIndex: number;
   startingPlayerIndex: number;
+  turnDirection: TurnDirection;
   turnNumber: number;
   roundNumber: number;
   activeEffects: ActiveEffect[];
@@ -198,6 +217,8 @@ export interface MatchState extends MatchSnapshot {
   mode: MatchMode;
   targetLore: number;
   startedAt: string;
+  sessionId?: string | null;
+  sessionRoundNumber?: number | null;
   past: MatchSnapshot[];
   future: MatchSnapshot[];
 }
@@ -208,6 +229,9 @@ export interface MatchConfig {
   players: PlayerConfig[];
   targetLore?: number;
   startingPlayerIndex?: number;
+  turnDirection?: TurnDirection;
+  sessionId?: string | null;
+  sessionRoundNumber?: number | null;
   timerDurationSeconds?: number;
   timerWarningSeconds?: number;
   extraTurnsEnabled?: boolean;

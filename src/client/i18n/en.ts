@@ -237,4 +237,17 @@ export const en = {
     savedSynced: "Match saved to group!",
     savedQueued: "Offline — match queued to sync automatically!",
   },
+  seating: {
+    button: "Table Seating",
+    title: "Table Seating & Turn Order",
+    subtitle: "Tap two seats to swap physical positions around the table",
+    clockwise: "Clockwise",
+    counterclockwise: "Counter-clockwise",
+    shuffleSeats: "Shuffle Seats",
+    tableCenter: "Table",
+    tapToSwap: "Tap another seat to swap",
+    turnOrderLabel: "Turn Order",
+    starterHint: "Tap any player above to set who goes first.",
+    done: "Done",
+  },
 } as const;

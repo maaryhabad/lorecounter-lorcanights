@@ -20,18 +20,24 @@ import {
   ALL_INKS,
   rollDie,
   selectFirstPlayerIndex,
+  shuffleArray,
+  swapArrayItems,
   TARGET_LORE_PRESETS,
   TIMER_PRESETS_SECONDS,
 } from "../../domain/index.ts";
-import type { InkColor, MatchMode } from "../../domain/types.ts";
+import type { InkColor, MatchMode, TurnDirection } from "../../domain/types.ts";
 import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
+import { TableSeatingModal } from "./TableSeatingModal.tsx";
 
 interface DraftPlayer {
   id: string;
   name: string;
   inks: InkColor[];
+  groupPlayerId?: string | null;
+  deckId?: string | null;
+  deckName?: string | null;
 }
 
 const INITIAL_DRAFT_PLAYERS: DraftPlayer[] = [
@@ -68,6 +74,8 @@ export function SetupScreen() {
   const [timerSeconds, setTimerSeconds] = useState<number>(3000);
   const [extraTurnsEnabled, setExtraTurnsEnabled] = useState<boolean>(true);
   const [startingIndex, setStartingIndex] = useState<number>(0);
+  const [turnDirection, setTurnDirection] = useState<TurnDirection>("clockwise");
+  const [seatingOpen, setSeatingOpen] = useState<boolean>(false);
   const [drawnLabel, setDrawnLabel] = useState<string | null>(null);
   const [dieRoll, setDieRoll] = useState<number | null>(null);
 
@@ -144,16 +152,39 @@ export function SetupScreen() {
     setDieRoll(rollDie(20));
   };
 
+  const handleSwapDraftSeats = (indexA: number, indexB: number) => {
+    setDraftPlayers((prev) => {
+      const active = prev.slice(0, playerCount);
+      const swapped = swapArrayItems(active, indexA, indexB);
+      return [...swapped, ...prev.slice(playerCount)];
+    });
+    if (startingIndex === indexA) setStartingIndex(indexB);
+    else if (startingIndex === indexB) setStartingIndex(indexA);
+  };
+
+  const handleShuffleDraftSeats = () => {
+    setDraftPlayers((prev) => {
+      const active = prev.slice(0, playerCount);
+      const shuffled = shuffleArray(active);
+      return [...shuffled, ...prev.slice(playerCount)];
+    });
+    setStartingIndex(0);
+  };
+
   const buildMatchConfig = () => {
     const cleanedPlayers = activePlayers.map((p, idx) => ({
       name: p.name.trim() || t("setup.playerPlaceholder", { index: idx + 1 }),
       inks: p.inks,
+      groupPlayerId: p.groupPlayerId ?? null,
+      deckId: p.deckId ?? null,
+      deckName: p.deckName ?? null,
     }));
     return {
       mode,
       players: cleanedPlayers,
       targetLore: Math.max(1, Math.min(200, targetLore || 20)),
       startingPlayerIndex: startingIndex,
+      turnDirection,
       timerDurationSeconds: timerSeconds,
       extraTurnsEnabled,
     };
@@ -347,9 +378,20 @@ export function SetupScreen() {
         {/* Players Configuration */}
         <section className="surface-vellum space-y-4 rounded-2xl border border-white/10 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-              {t("setup.players")}
-            </h2>
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                {t("setup.players")}
+              </h2>
+              <button
+                type="button"
+                id="setup-seating-btn"
+                onClick={() => setSeatingOpen(true)}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20"
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>{t("seating.button")}</span>
+              </button>
+            </div>
             <fieldset className="flex gap-1.5 border-0 p-0" aria-label={t("setup.players")}>
               {[2, 3, 4, 5].map((count) => {
                 const selected = playerCount === count;
@@ -604,6 +646,24 @@ export function SetupScreen() {
           </button>
         </div>
       </div>
+
+      <TableSeatingModal
+        open={seatingOpen}
+        players={activePlayers.map((p, idx) => ({
+          id: p.id,
+          name: p.name.trim() || t("setup.playerPlaceholder", { index: idx + 1 }),
+          inks: p.inks,
+          deckName: p.deckName,
+        }))}
+        startingPlayerIndex={startingIndex}
+        turnDirection={turnDirection}
+        canPickStarter
+        onSwapSeats={handleSwapDraftSeats}
+        onShuffleSeats={handleShuffleDraftSeats}
+        onToggleDirection={setTurnDirection}
+        onSelectStarter={setStartingIndex}
+        onClose={() => setSeatingOpen(false)}
+      />
     </main>
   );
 }

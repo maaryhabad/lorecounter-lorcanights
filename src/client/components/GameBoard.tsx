@@ -9,6 +9,7 @@ import {
   Redo2,
   Sun,
   Undo2,
+  Users,
   Volume2,
   VolumeX,
   Wifi,
@@ -24,6 +25,7 @@ import { EffectPickerModal } from "./EffectPickerModal.tsx";
 import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { PlayerPanel } from "./PlayerPanel.tsx";
 import { RoomShareModal } from "./RoomShareModal.tsx";
+import { TableSeatingModal } from "./TableSeatingModal.tsx";
 import { TimerBar } from "./TimerBar.tsx";
 import { TriggerModal } from "./TriggerModal.tsx";
 import { VictoryModal } from "./VictoryModal.tsx";
@@ -64,6 +66,11 @@ export function GameBoard() {
   const redoAction = useMatchStore((s) => s.redoAction);
   const passTurn = useMatchStore((s) => s.passTurn);
   const setHistoryOpen = useMatchStore((s) => s.setHistoryOpen);
+  const seatingModalOpen = useMatchStore((s) => s.seatingModalOpen);
+  const setSeatingModalOpen = useMatchStore((s) => s.setSeatingModalOpen);
+  const swapSeats = useMatchStore((s) => s.swapSeats);
+  const shuffleSeats = useMatchStore((s) => s.shuffleSeats);
+  const setTurnDirection = useMatchStore((s) => s.setTurnDirection);
   const exitToSetup = useMatchStore((s) => s.exitToSetup);
 
   if (!match) return null;
@@ -196,6 +203,16 @@ export function GameBoard() {
             )}
             <button
               type="button"
+              id="board-seating-btn"
+              onClick={() => setSeatingModalOpen(true)}
+              aria-label={t("seating.button")}
+              title={t("seating.button")}
+              className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-white/10 bg-[#141926] text-slate-200 transition hover:border-amber-400/40"
+            >
+              <Users className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => setLayoutMode(isCompact ? "tabletop" : "compact")}
               aria-label={isCompact ? t("board.layoutTable") : t("board.layoutCompact")}
               title={isCompact ? t("board.layoutTable") : t("board.layoutCompact")}
@@ -276,6 +293,17 @@ export function GameBoard() {
       <HistoryDrawer />
       <VictoryModal />
       <RoomShareModal />
+      <TableSeatingModal
+        open={seatingModalOpen}
+        players={match.players}
+        startingPlayerIndex={match.startingPlayerIndex}
+        activePlayerIndex={match.activePlayerIndex}
+        turnDirection={match.turnDirection ?? "clockwise"}
+        onSwapSeats={swapSeats}
+        onShuffleSeats={shuffleSeats}
+        onToggleDirection={setTurnDirection}
+        onClose={() => setSeatingModalOpen(false)}
+      />
     </div>
   );
 }

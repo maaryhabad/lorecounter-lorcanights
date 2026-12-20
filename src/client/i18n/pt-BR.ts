@@ -237,4 +237,17 @@ export const ptBR = {
     savedSynced: "Partida salva no grupo!",
     savedQueued: "Sem internet — partida na fila para sincronizar automaticamente!",
   },
+  seating: {
+    button: "Organizar Mesa",
+    title: "Organização de Mesa",
+    subtitle: "Toque em dois lugares para trocar posições ao redor da mesa",
+    clockwise: "Sentido Horário",
+    counterclockwise: "Sentido Anti-Horário",
+    shuffleSeats: "Sortear Lugares",
+    tableCenter: "Mesa",
+    tapToSwap: "Toque em outro lugar para trocar",
+    turnOrderLabel: "Ordem dos Turnos",
+    starterHint: "Toque em um jogador acima para definir quem começa.",
+    done: "Concluir",
+  },
 } as const;

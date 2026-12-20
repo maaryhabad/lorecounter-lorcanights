@@ -1,5 +1,11 @@
 import { createId, cryptoRng, type Rng } from "./rng.ts";
 import { attachEffectInputSchema, matchConfigSchema } from "./schemas.ts";
+import {
+  getNextTurnPlayerIndex,
+  getTableSeatSlots,
+  shuffleArray,
+  swapArrayItems,
+} from "./seating.ts";
 import { advanceExtraTurn, createTimer } from "./timer.ts";
 import type {
   ActiveEffect,
@@ -14,6 +20,7 @@ import type {
   SeatRotation,
   TargetScope,
   TriggerResolutionDecision,
+  TurnDirection,
 } from "./types.ts";
 
 export const MIN_PLAYERS = 2;
@@ -41,6 +48,7 @@ function captureSnapshot(state: MatchState): MatchSnapshot {
     players: state.players.map((p) => ({ ...p, inks: [...p.inks] })),
     activePlayerIndex: state.activePlayerIndex,
     startingPlayerIndex: state.startingPlayerIndex,
+    turnDirection: state.turnDirection ?? "clockwise",
     turnNumber: state.turnNumber,
     roundNumber: state.roundNumber,
     activeEffects: state.activeEffects.map((e) => ({ ...e })),
@@ -134,6 +142,9 @@ export function createMatch(
     lore: 0,
     seatOrder: index,
     rotation: p.rotation ?? defaultRotations[index] ?? 0,
+    groupPlayerId: p.groupPlayerId ?? null,
+    deckId: p.deckId ?? null,
+    deckName: p.deckName ?? null,
   }));
 
   const startingPlayerIndex =
@@ -162,9 +173,12 @@ export function createMatch(
     mode: parsed.mode,
     targetLore: parsed.targetLore,
     startedAt: timestamp,
+    sessionId: parsed.sessionId ?? null,
+    sessionRoundNumber: parsed.sessionRoundNumber ?? null,
     players,
     activePlayerIndex: startingPlayerIndex,
     startingPlayerIndex,
+    turnDirection: parsed.turnDirection ?? "clockwise",
     turnNumber: 1,
     roundNumber: 1,
     activeEffects: [],
@@ -703,7 +717,11 @@ export function beginTurnTransition(
   options: { nowIso?: string; rng?: Rng } = {},
 ): { state: MatchState; hasPendingTriggers: boolean } {
   const outgoingPlayer = getActivePlayer(state);
-  const incomingPlayerIndex = (state.activePlayerIndex + 1) % state.players.length;
+  const incomingPlayerIndex = getNextTurnPlayerIndex(
+    state.activePlayerIndex,
+    state.players.length,
+    state.turnDirection ?? "clockwise",
+  );
   const incomingPlayer = state.players[incomingPlayerIndex];
   if (!incomingPlayer) {
     throw new Error(`Invalid incomingPlayerIndex: ${incomingPlayerIndex}`);
@@ -865,6 +883,76 @@ export function setPlayerRotation(
   return {
     ...state,
     players: state.players.map((p) => (p.id === playerId ? { ...p, rotation } : p)),
+  };
+}
+
+function reapplySeatIndicesAndRotations(
+  state: MatchState,
+  reorderedPlayers: Player[],
+  applyDefaultRotations: boolean,
+): MatchState {
+  const activePlayerId = state.players[state.activePlayerIndex]?.id;
+  const startingPlayerId = state.players[state.startingPlayerIndex]?.id;
+  const slots = getTableSeatSlots(reorderedPlayers.length);
+
+  const normalizedPlayers = reorderedPlayers.map((player, index) => ({
+    ...player,
+    seatOrder: index,
+    rotation: applyDefaultRotations
+      ? (slots[index]?.defaultRotation ?? player.rotation)
+      : player.rotation,
+  }));
+
+  const nextActiveIndex = Math.max(
+    0,
+    normalizedPlayers.findIndex((p) => p.id === activePlayerId),
+  );
+  const nextStartingIndex = Math.max(
+    0,
+    normalizedPlayers.findIndex((p) => p.id === startingPlayerId),
+  );
+
+  return {
+    ...state,
+    players: normalizedPlayers,
+    activePlayerIndex: nextActiveIndex,
+    startingPlayerIndex: nextStartingIndex,
+  };
+}
+
+export function swapMatchSeats(
+  state: MatchState,
+  indexA: number,
+  indexB: number,
+  applyDefaultRotations = true,
+): MatchState {
+  if (
+    indexA === indexB ||
+    indexA < 0 ||
+    indexB < 0 ||
+    indexA >= state.players.length ||
+    indexB >= state.players.length
+  ) {
+    return state;
+  }
+  const swapped = swapArrayItems(state.players, indexA, indexB);
+  return reapplySeatIndicesAndRotations(state, swapped, applyDefaultRotations);
+}
+
+export function shuffleMatchSeats(
+  state: MatchState,
+  rng: Rng = cryptoRng,
+  applyDefaultRotations = true,
+): MatchState {
+  const shuffled = shuffleArray(state.players, rng);
+  return reapplySeatIndicesAndRotations(state, shuffled, applyDefaultRotations);
+}
+
+export function setMatchTurnDirection(state: MatchState, direction: TurnDirection): MatchState {
+  if ((state.turnDirection ?? "clockwise") === direction) return state;
+  return {
+    ...state,
+    turnDirection: direction,
   };
 }
 

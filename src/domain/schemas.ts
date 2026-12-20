@@ -38,11 +38,16 @@ export const effectKindSchema = z.enum([
 
 export const cardTypeSchema = z.enum(["Character", "Action", "Item", "Location"]);
 
+export const turnDirectionSchema = z.enum(["clockwise", "counterclockwise"]);
+
 export const playerConfigSchema = z.object({
   id: z.string().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(32),
   inks: z.array(inkColorSchema).max(2),
   rotation: seatRotationSchema.optional(),
+  groupPlayerId: z.string().min(1).max(80).nullable().optional(),
+  deckId: z.string().min(1).max(80).nullable().optional(),
+  deckName: z.string().trim().max(60).nullable().optional(),
 });
 
 export const matchConfigSchema = z.object({
@@ -51,6 +56,9 @@ export const matchConfigSchema = z.object({
   players: z.array(playerConfigSchema).min(2).max(5),
   targetLore: z.number().int().min(1).max(200).optional().default(20),
   startingPlayerIndex: z.number().int().min(0).max(4).optional(),
+  turnDirection: turnDirectionSchema.optional().default("clockwise"),
+  sessionId: z.string().min(1).max(80).nullable().optional(),
+  sessionRoundNumber: z.number().int().min(1).max(200).nullable().optional(),
   timerDurationSeconds: z.number().int().min(0).max(14400).optional().default(3000),
   timerWarningSeconds: z.number().int().min(0).max(3600).optional().default(300),
   extraTurnsEnabled: z.boolean().optional().default(true),

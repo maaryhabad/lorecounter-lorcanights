@@ -13,8 +13,11 @@ import {
   removeEffect,
   resetTimer,
   resolvePendingTriggers,
+  setMatchTurnDirection,
   setPlayerRotation,
+  shuffleMatchSeats,
   startTimer,
+  swapMatchSeats,
   tickTimer,
   triggerReminderEffect,
   undo,
@@ -29,6 +32,7 @@ import type {
   MatchState,
   SeatRotation,
   TriggerResolutionDecision,
+  TurnDirection,
 } from "../../domain/types.ts";
 import { soundEngine } from "../audio/soundEngine.ts";
 import { type RoomConnectionStatus, RoomWebSocketClient } from "../realtime/roomClient.ts";
@@ -104,7 +108,12 @@ interface MatchStoreState {
   saveMatchToActiveGroup: () => Promise<{ synced: boolean; queued: boolean }>;
 
   rotateSeat: (playerId: string) => void;
+  swapSeats: (indexA: number, indexB: number) => void;
+  shuffleSeats: () => void;
+  setTurnDirection: (direction: TurnDirection) => void;
   setLayoutMode: (mode: BoardLayoutMode) => void;
+  seatingModalOpen: boolean;
+  setSeatingModalOpen: (open: boolean) => void;
 
   startMatchTimer: () => void;
   pauseMatchTimer: () => void;
@@ -179,6 +188,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   soundMuted: false,
   soundVolume: 0.7,
   layoutMode: "tabletop",
+  seatingModalOpen: false,
   effectPickerPlayerId: null,
   historyOpen: false,
 
@@ -592,7 +602,44 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     set({ match: next });
   },
 
+  swapSeats: (indexA, indexB) => {
+    const { match: current, roomCode } = get();
+    if (!current) return;
+    if (roomCode) {
+      getRoomClient().send({ type: "SWAP_SEATS", indexA, indexB });
+      return;
+    }
+    const next = swapMatchSeats(current, indexA, indexB);
+    persistMatch(next);
+    set({ match: next });
+  },
+
+  shuffleSeats: () => {
+    const { match: current, roomCode } = get();
+    if (!current) return;
+    if (roomCode) {
+      getRoomClient().send({ type: "SHUFFLE_SEATS" });
+      return;
+    }
+    const next = shuffleMatchSeats(current);
+    persistMatch(next);
+    set({ match: next });
+  },
+
+  setTurnDirection: (direction) => {
+    const { match: current, roomCode } = get();
+    if (!current) return;
+    if (roomCode) {
+      getRoomClient().send({ type: "SET_TURN_DIRECTION", direction });
+      return;
+    }
+    const next = setMatchTurnDirection(current, direction);
+    persistMatch(next);
+    set({ match: next });
+  },
+
   setLayoutMode: (layoutMode) => set({ layoutMode }),
+  setSeatingModalOpen: (seatingModalOpen) => set({ seatingModalOpen }),
 
   startMatchTimer: () => {
     const { match: current, roomCode } = get();

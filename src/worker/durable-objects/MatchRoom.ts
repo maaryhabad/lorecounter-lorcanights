@@ -13,7 +13,10 @@ import {
   resetTimer,
   resolvePendingTriggers,
   roomActionSchema,
+  setMatchTurnDirection,
+  shuffleMatchSeats,
   startTimer,
+  swapMatchSeats,
   tickTimer,
   triggerReminderEffect,
   undo,
@@ -267,6 +270,18 @@ export class MatchRoom extends DurableObject<Env> {
             logExtraTurnsStarted:
               ticked.events.includes("expired") && ticked.timer.extraTurnsActive,
           });
+          break;
+        }
+        case "SWAP_SEATS": {
+          next = swapMatchSeats(current, action.indexA, action.indexB);
+          break;
+        }
+        case "SHUFFLE_SEATS": {
+          next = shuffleMatchSeats(current);
+          break;
+        }
+        case "SET_TURN_DIRECTION": {
+          next = setMatchTurnDirection(current, action.direction);
           break;
         }
       }
