@@ -273,4 +273,9 @@ export const en = {
     startNextRound: "Start Next Round",
     savingPrev: "Saving previous round...",
   },
+  ads: {
+    sponsoredLabel: "Sponsored",
+    testModeBadge: "Test Mode",
+    mockDescription: "Non-intrusive banner between matches — never shown during gameplay.",
+  },
 } as const;

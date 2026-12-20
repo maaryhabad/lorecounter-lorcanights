@@ -25,7 +25,6 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
   const { t } = useTranslation();
   const activeGroupId = useMatchStore((s) => s.activeGroupId);
   const activeGroupName = useMatchStore((s) => s.activeGroupName);
-  const groupPlayerMap = useMatchStore((s) => s.groupPlayerMap);
   const groupPlayerDecks = useMatchStore((s) => s.groupPlayerDecks);
   const activeSessionRound = useMatchStore((s) => s.activeSessionRound);
   const refreshActiveGroupDecks = useMatchStore((s) => s.refreshActiveGroupDecks);
@@ -42,10 +41,11 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
 
   useEffect(() => {
     if (!open) return;
+    const playerMap = useMatchStore.getState().groupPlayerMap;
     setChoices(
       match.players.map((p) => ({
         playerId: p.id,
-        groupPlayerId: p.groupPlayerId ?? groupPlayerMap[p.name.trim().toLowerCase()] ?? null,
+        groupPlayerId: p.groupPlayerId ?? playerMap[p.name.trim().toLowerCase()] ?? null,
         name: p.name,
         deckId: p.deckId ?? null,
         deckName: p.deckName ?? null,
@@ -57,7 +57,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
     if (activeGroupId) {
       void refreshActiveGroupDecks();
     }
-  }, [open, match, activeGroupId, groupPlayerMap, refreshActiveGroupDecks]);
+  }, [open, match.players, activeGroupId, refreshActiveGroupDecks]);
 
   if (!open) return null;
 

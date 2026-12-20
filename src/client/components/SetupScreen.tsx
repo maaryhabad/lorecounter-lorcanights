@@ -26,6 +26,7 @@ import {
   TIMER_PRESETS_SECONDS,
 } from "../../domain/index.ts";
 import type { InkColor, MatchMode, TurnDirection } from "../../domain/types.ts";
+import { AdSlot } from "../ads/AdSlot.tsx";
 import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
@@ -654,6 +655,8 @@ export function SetupScreen() {
             {mode === "multi_device" ? t("modes.createRoom") : t("setup.startMatch")}
           </button>
         </div>
+
+        <AdSlot placement="setup_footer_banner" />
       </div>
 
       <TableSeatingModal

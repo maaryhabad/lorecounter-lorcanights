@@ -24,7 +24,15 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test
-      - run: npm run build
+      - name: Build Production Bundle
+        env:
+          VITE_ADS_ENABLED: ${{ vars.VITE_ADS_ENABLED }}
+          VITE_ADS_PROVIDER: ${{ vars.VITE_ADS_PROVIDER }}
+          VITE_ADS_TEST_MODE: ${{ vars.VITE_ADS_TEST_MODE }}
+          VITE_ADSENSE_CLIENT_ID: ${{ vars.VITE_ADSENSE_CLIENT_ID }}
+          VITE_ADSENSE_SLOT_SETUP_BANNER: ${{ vars.VITE_ADSENSE_SLOT_SETUP_BANNER }}
+          VITE_ADSENSE_SLOT_POST_MATCH: ${{ vars.VITE_ADSENSE_SLOT_POST_MATCH }}
+        run: npm run build
       - uses: actions/upload-artifact@v7
         with:
           name: prod-build

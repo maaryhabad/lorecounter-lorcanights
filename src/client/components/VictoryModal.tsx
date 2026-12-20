@@ -2,6 +2,7 @@ import { ArrowRight, CheckCircle2, CloudOff, Play, RefreshCw, Save, Trophy } fro
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatTimerSeconds } from "../../domain/timer.ts";
+import { AdSlot } from "../ads/AdSlot.tsx";
 import { useMatchStore } from "../store/matchStore.ts";
 import { RematchModal } from "./RematchModal.tsx";
 
@@ -193,6 +194,8 @@ export function VictoryModal() {
             </button>
           </div>
         </div>
+
+        <AdSlot placement="post_match_banner" className="mt-4" />
       </div>
 
       <RematchModal open={rematchOpen} match={match} onClose={() => setRematchOpen(false)} />

@@ -273,4 +273,9 @@ export const ptBR = {
     startNextRound: "Iniciar Próxima Rodada",
     savingPrev: "Salvando rodada anterior...",
   },
+  ads: {
+    sponsoredLabel: "Patrocinado",
+    testModeBadge: "Modo Teste",
+    mockDescription: "Banner discreto entre partidas — nunca exibido durante o jogo.",
+  },
 } as const;
