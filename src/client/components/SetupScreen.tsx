@@ -25,7 +25,7 @@ import {
   TARGET_LORE_PRESETS,
   TIMER_PRESETS_SECONDS,
 } from "../../domain/index.ts";
-import type { InkColor, MatchMode, TurnDirection } from "../../domain/types.ts";
+import type { InkColor, MatchMode, TableShape, TurnDirection } from "../../domain/types.ts";
 import { AdSlot } from "../ads/AdSlot.tsx";
 import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
 import { useMatchStore } from "../store/matchStore.ts";
@@ -76,6 +76,7 @@ export function SetupScreen() {
   const [extraTurnsEnabled, setExtraTurnsEnabled] = useState<boolean>(true);
   const [startingIndex, setStartingIndex] = useState<number>(0);
   const [turnDirection, setTurnDirection] = useState<TurnDirection>("clockwise");
+  const [tableShape, setTableShape] = useState<TableShape>("rectangular");
   const [seatingOpen, setSeatingOpen] = useState<boolean>(false);
   const [drawnLabel, setDrawnLabel] = useState<string | null>(null);
   const [dieRoll, setDieRoll] = useState<number | null>(null);
@@ -154,6 +155,7 @@ export function SetupScreen() {
   const handleDrawFirstPlayer = () => {
     const idx = selectFirstPlayerIndex(playerCount);
     setStartingIndex(idx);
+    setTurnDirection("clockwise");
     const chosen = activePlayers[idx];
     setDrawnLabel(chosen?.name.trim() || t("setup.playerPlaceholder", { index: idx + 1 }));
   };
@@ -195,6 +197,7 @@ export function SetupScreen() {
       targetLore: Math.max(1, Math.min(200, targetLore || 20)),
       startingPlayerIndex: startingIndex,
       turnDirection,
+      tableShape,
       timerDurationSeconds: timerSeconds,
       extraTurnsEnabled,
     };
@@ -669,10 +672,12 @@ export function SetupScreen() {
         }))}
         startingPlayerIndex={startingIndex}
         turnDirection={turnDirection}
+        tableShape={tableShape}
         canPickStarter
         onSwapSeats={handleSwapDraftSeats}
         onShuffleSeats={handleShuffleDraftSeats}
         onToggleDirection={setTurnDirection}
+        onChangeTableShape={setTableShape}
         onSelectStarter={setStartingIndex}
         onClose={() => setSeatingOpen(false)}
       />

@@ -74,6 +74,14 @@ export const roomActionSchema = z.discriminatedUnion("type", [
     direction: z.enum(["clockwise", "counterclockwise"]),
   }),
   z.object({
+    type: z.literal("SET_TABLE_SHAPE"),
+    shape: z.enum(["rectangular", "round"]),
+  }),
+  z.object({
+    type: z.literal("SET_STARTING_PLAYER"),
+    startingPlayerIndex: z.number().int().min(0).max(4),
+  }),
+  z.object({
     type: z.literal("PING"),
   }),
 ]);

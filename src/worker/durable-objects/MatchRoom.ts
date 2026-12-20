@@ -13,6 +13,8 @@ import {
   resetTimer,
   resolvePendingTriggers,
   roomActionSchema,
+  setMatchStartingPlayer,
+  setMatchTableShape,
   setMatchTurnDirection,
   shuffleMatchSeats,
   startTimer,
@@ -282,6 +284,14 @@ export class MatchRoom extends DurableObject<Env> {
         }
         case "SET_TURN_DIRECTION": {
           next = setMatchTurnDirection(current, action.direction);
+          break;
+        }
+        case "SET_TABLE_SHAPE": {
+          next = setMatchTableShape(current, action.shape);
+          break;
+        }
+        case "SET_STARTING_PLAYER": {
+          next = setMatchStartingPlayer(current, action.startingPlayerIndex, "clockwise");
           break;
         }
       }

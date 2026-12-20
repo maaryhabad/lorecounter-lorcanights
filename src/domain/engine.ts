@@ -18,6 +18,7 @@ import type {
   Player,
   RoundLoreSnapshot,
   SeatRotation,
+  TableShape,
   TargetScope,
   TriggerResolutionDecision,
   TurnDirection,
@@ -49,6 +50,7 @@ function captureSnapshot(state: MatchState): MatchSnapshot {
     activePlayerIndex: state.activePlayerIndex,
     startingPlayerIndex: state.startingPlayerIndex,
     turnDirection: state.turnDirection ?? "clockwise",
+    tableShape: state.tableShape ?? "rectangular",
     turnNumber: state.turnNumber,
     roundNumber: state.roundNumber,
     activeEffects: state.activeEffects.map((e) => ({ ...e })),
@@ -179,6 +181,7 @@ export function createMatch(
     activePlayerIndex: startingPlayerIndex,
     startingPlayerIndex,
     turnDirection: parsed.turnDirection ?? "clockwise",
+    tableShape: parsed.tableShape ?? "rectangular",
     turnNumber: 1,
     roundNumber: 1,
     activeEffects: [],
@@ -890,10 +893,12 @@ function reapplySeatIndicesAndRotations(
   state: MatchState,
   reorderedPlayers: Player[],
   applyDefaultRotations: boolean,
+  shapeOverride?: TableShape,
 ): MatchState {
   const activePlayerId = state.players[state.activePlayerIndex]?.id;
   const startingPlayerId = state.players[state.startingPlayerIndex]?.id;
-  const slots = getTableSeatSlots(reorderedPlayers.length);
+  const shape = shapeOverride ?? state.tableShape ?? "rectangular";
+  const slots = getTableSeatSlots(reorderedPlayers.length, shape);
 
   const normalizedPlayers = reorderedPlayers.map((player, index) => ({
     ...player,
@@ -914,6 +919,7 @@ function reapplySeatIndicesAndRotations(
 
   return {
     ...state,
+    tableShape: shape,
     players: normalizedPlayers,
     activePlayerIndex: nextActiveIndex,
     startingPlayerIndex: nextStartingIndex,
@@ -952,6 +958,31 @@ export function setMatchTurnDirection(state: MatchState, direction: TurnDirectio
   if ((state.turnDirection ?? "clockwise") === direction) return state;
   return {
     ...state,
+    turnDirection: direction,
+  };
+}
+
+export function setMatchTableShape(state: MatchState, shape: TableShape): MatchState {
+  if ((state.tableShape ?? "rectangular") === shape) return state;
+  return reapplySeatIndicesAndRotations(state, state.players, true, shape);
+}
+
+/**
+ * Sets the starting player (e.g., after drawing who goes first) and automatically
+ * reorganizes turn progression in clockwise order from that seat.
+ */
+export function setMatchStartingPlayer(
+  state: MatchState,
+  startingPlayerIndex: number,
+  direction: TurnDirection = "clockwise",
+): MatchState {
+  if (startingPlayerIndex < 0 || startingPlayerIndex >= state.players.length) {
+    return state;
+  }
+  return {
+    ...state,
+    startingPlayerIndex,
+    activePlayerIndex: startingPlayerIndex,
     turnDirection: direction,
   };
 }

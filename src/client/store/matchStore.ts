@@ -13,6 +13,8 @@ import {
   removeEffect,
   resetTimer,
   resolvePendingTriggers,
+  setMatchStartingPlayer,
+  setMatchTableShape,
   setMatchTurnDirection,
   setPlayerRotation,
   shuffleMatchSeats,
@@ -32,6 +34,7 @@ import type {
   MatchState,
   PlayerDeck,
   SeatRotation,
+  TableShape,
   TriggerResolutionDecision,
   TurnDirection,
 } from "../../domain/types.ts";
@@ -126,6 +129,8 @@ interface MatchStoreState {
   swapSeats: (indexA: number, indexB: number) => void;
   shuffleSeats: () => void;
   setTurnDirection: (direction: TurnDirection) => void;
+  setTableShape: (shape: TableShape) => void;
+  setStartingPlayer: (startingPlayerIndex: number) => void;
   setLayoutMode: (mode: BoardLayoutMode) => void;
   seatingModalOpen: boolean;
   setSeatingModalOpen: (open: boolean) => void;
@@ -676,6 +681,30 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     set({ match: next });
   },
 
+  setTableShape: (shape) => {
+    const { match: current, roomCode } = get();
+    if (!current) return;
+    if (roomCode) {
+      getRoomClient().send({ type: "SET_TABLE_SHAPE", shape });
+      return;
+    }
+    const next = setMatchTableShape(current, shape);
+    persistMatch(next);
+    set({ match: next });
+  },
+
+  setStartingPlayer: (startingPlayerIndex) => {
+    const { match: current, roomCode } = get();
+    if (!current) return;
+    if (roomCode) {
+      getRoomClient().send({ type: "SET_STARTING_PLAYER", startingPlayerIndex });
+      return;
+    }
+    const next = setMatchStartingPlayer(current, startingPlayerIndex, "clockwise");
+    persistMatch(next);
+    set({ match: next });
+  },
+
   setLayoutMode: (layoutMode) => set({ layoutMode }),
   setSeatingModalOpen: (seatingModalOpen) => set({ seatingModalOpen }),
 
@@ -908,6 +937,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
           ? options.startingPlayerIndex
           : (prevMatch.startingPlayerIndex + 1) % prevMatch.players.length,
       turnDirection: prevMatch.turnDirection ?? "clockwise",
+      tableShape: prevMatch.tableShape ?? "rectangular",
       sessionId: sessionId ?? null,
       sessionRoundNumber: nextRoundNumber,
       timerDurationSeconds: prevMatch.timer.durationSeconds,

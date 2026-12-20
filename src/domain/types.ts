@@ -15,6 +15,8 @@ export type SeatRotation = 0 | 90 | 180 | 270;
 
 export type TurnDirection = "clockwise" | "counterclockwise";
 
+export type TableShape = "rectangular" | "round";
+
 export interface PlayerDeck {
   id: string;
   groupPlayerId: string;
@@ -199,6 +201,7 @@ export interface MatchSnapshot {
   activePlayerIndex: number;
   startingPlayerIndex: number;
   turnDirection: TurnDirection;
+  tableShape?: TableShape;
   turnNumber: number;
   roundNumber: number;
   activeEffects: ActiveEffect[];
@@ -230,6 +233,7 @@ export interface MatchConfig {
   targetLore?: number;
   startingPlayerIndex?: number;
   turnDirection?: TurnDirection;
+  tableShape?: TableShape;
   sessionId?: string | null;
   sessionRoundNumber?: number | null;
   timerDurationSeconds?: number;

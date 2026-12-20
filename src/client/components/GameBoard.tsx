@@ -71,6 +71,8 @@ export function GameBoard() {
   const swapSeats = useMatchStore((s) => s.swapSeats);
   const shuffleSeats = useMatchStore((s) => s.shuffleSeats);
   const setTurnDirection = useMatchStore((s) => s.setTurnDirection);
+  const setTableShape = useMatchStore((s) => s.setTableShape);
+  const setStartingPlayer = useMatchStore((s) => s.setStartingPlayer);
   const exitToSetup = useMatchStore((s) => s.exitToSetup);
 
   if (!match) return null;
@@ -307,9 +309,13 @@ export function GameBoard() {
         startingPlayerIndex={match.startingPlayerIndex}
         activePlayerIndex={match.activePlayerIndex}
         turnDirection={match.turnDirection ?? "clockwise"}
+        tableShape={match.tableShape ?? "rectangular"}
+        canPickStarter
         onSwapSeats={swapSeats}
         onShuffleSeats={shuffleSeats}
         onToggleDirection={setTurnDirection}
+        onChangeTableShape={setTableShape}
+        onSelectStarter={setStartingPlayer}
         onClose={() => setSeatingModalOpen(false)}
       />
     </div>

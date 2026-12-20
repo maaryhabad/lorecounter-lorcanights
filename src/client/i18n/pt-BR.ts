@@ -240,14 +240,20 @@ export const ptBR = {
   seating: {
     button: "Organizar Mesa",
     title: "Organização de Mesa",
-    subtitle: "Toque em dois lugares para trocar posições ao redor da mesa",
+    subtitle: "Arraste cada jogador para seu lugar na mesa (ou toque em dois para trocar)",
+    rectangular: "Mesa Retangular",
+    round: "Mesa Redonda",
     clockwise: "Sentido Horário",
     counterclockwise: "Sentido Anti-Horário",
     shuffleSeats: "Sortear Lugares",
+    drawFirstPlayer: "Sortear 1º Jogador",
+    drawnBanner: "{{name}} começa! Turnos reorganizados em sentido horário.",
     tableCenter: "Mesa",
     tapToSwap: "Toque em outro lugar para trocar",
-    turnOrderLabel: "Ordem dos Turnos",
-    starterHint: "Toque em um jogador acima para definir quem começa.",
+    dropHere: "Solte para trocar",
+    turnOrderLabel: "Ordem dos Turnos (Sentido Horário)",
+    starterHint:
+      "Toque em um jogador acima ou sorteie para reorganizar os turnos em sentido horário.",
     done: "Concluir",
   },
   decks: {

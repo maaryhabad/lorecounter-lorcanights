@@ -40,6 +40,8 @@ export const cardTypeSchema = z.enum(["Character", "Action", "Item", "Location"]
 
 export const turnDirectionSchema = z.enum(["clockwise", "counterclockwise"]);
 
+export const tableShapeSchema = z.enum(["rectangular", "round"]);
+
 export const playerConfigSchema = z.object({
   id: z.string().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(32),
@@ -57,6 +59,7 @@ export const matchConfigSchema = z.object({
   targetLore: z.number().int().min(1).max(200).optional().default(20),
   startingPlayerIndex: z.number().int().min(0).max(4).optional(),
   turnDirection: turnDirectionSchema.optional().default("clockwise"),
+  tableShape: tableShapeSchema.optional().default("rectangular"),
   sessionId: z.string().min(1).max(80).nullable().optional(),
   sessionRoundNumber: z.number().int().min(1).max(200).nullable().optional(),
   timerDurationSeconds: z.number().int().min(0).max(14400).optional().default(3000),

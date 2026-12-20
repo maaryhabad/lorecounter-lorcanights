@@ -1,33 +1,60 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Phase 4 E2E — Table Seating, Player Decks, Post-Match Rematch & Decoupled Ads", () => {
-  test("organizes table seating in Setup and during active match", async ({ page }) => {
+  test("organizes round/rectangular table seating via drag-and-drop and draws 1st player clockwise", async ({
+    page,
+  }) => {
     await page.goto("/");
 
-    // Switch to 3 players and open Table Seating modal
-    await page.getByRole("button", { name: "3", exact: true }).click();
+    // Switch to 4 players and open Table Seating modal
+    await page.getByRole("button", { name: "4", exact: true }).click();
     await page.locator("#setup-seating-btn").click();
     await expect(page.getByRole("dialog")).toBeVisible();
 
-    const seat0Before = await page.getByTestId("seat-node-0").innerText();
-    const seat2Before = await page.getByTestId("seat-node-2").innerText();
+    // Switch between rectangular and round table
+    await expect(page.getByTestId("table-seating-canvas")).toHaveAttribute(
+      "data-table-shape",
+      "rectangular",
+    );
+    await page.locator("#table-shape-round").click();
+    await expect(page.getByTestId("table-seating-canvas")).toHaveAttribute(
+      "data-table-shape",
+      "round",
+    );
 
-    // Tap seat 0 then seat 2 to swap physical seats
-    await page.getByTestId("seat-node-0").click();
-    await page.getByTestId("seat-node-2").click();
+    const seat0 = page.getByTestId("seat-node-0");
+    const seat2 = page.getByTestId("seat-node-2");
+    const seat0Before = await seat0.innerText();
+    const seat2Before = await seat2.innerText();
 
-    const seat0After = await page.getByTestId("seat-node-0").innerText();
-    expect(seat0After).toContain(seat2Before.split("\n")[1] ?? "");
+    // Drag seat 0 onto seat 2 using pointer drag-and-drop
+    const box0 = await seat0.boundingBox();
+    const box2 = await seat2.boundingBox();
+    expect(box0).not.toBeNull();
+    expect(box2).not.toBeNull();
+    if (box0 && box2) {
+      await page.mouse.move(box0.x + box0.width / 2, box0.y + box0.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2, { steps: 10 });
+      await page.mouse.up();
+    }
+
+    const seat0After = await seat0.innerText();
+    expect(seat0After).toContain(seat2Before.split("\n").pop() ?? "");
     expect(seat0After).not.toBe(seat0Before);
 
-    // Toggle turn direction to counterclockwise
-    await page.locator("#seating-direction-btn").click();
+    // Draw 1st player -> shows banner and reorganizes turn order clockwise
+    await page.locator("#seating-draw-starter-btn").click();
+    await expect(page.getByTestId("seating-drawn-banner")).toBeVisible();
     await page.getByRole("button", { name: /Concluir|Done/i }).click();
 
-    // Start match and verify seating modal opens from GameBoard HUD too
+    // Start match and verify round table is preserved in GameBoard seating modal
     await page.locator("#start-match-btn").click();
     await page.locator("#board-seating-btn").click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByTestId("table-seating-canvas")).toHaveAttribute(
+      "data-table-shape",
+      "round",
+    );
     await page.getByRole("button", { name: /Concluir|Done/i }).click();
   });
 

@@ -1,5 +1,5 @@
 import { cryptoRng, type Rng } from "./rng.ts";
-import type { SeatRotation, TurnDirection } from "./types.ts";
+import type { SeatRotation, TableShape, TurnDirection } from "./types.ts";
 
 export type TableEdge = "top" | "bottom" | "left" | "right";
 
@@ -13,11 +13,55 @@ export interface TableSeatSlot {
   defaultRotation: SeatRotation;
 }
 
+function getRoundTableSeatSlots(playerCount: number): TableSeatSlot[] {
+  if (playerCount <= 0) return [];
+  const radiusX = 36;
+  const radiusY = 36;
+  return Array.from({ length: playerCount }, (_, idx) => {
+    // Start at top (12 o'clock = -90 deg) and move clockwise around the circle
+    const angleDeg = -90 + (360 / playerCount) * idx;
+    const angleRad = (angleDeg * Math.PI) / 180;
+    const xPercent = Math.round(50 + radiusX * Math.cos(angleRad));
+    const yPercent = Math.round(50 + radiusY * Math.sin(angleRad));
+
+    let edge: TableEdge = "bottom";
+    let defaultRotation: SeatRotation = 0;
+    if (yPercent <= 32) {
+      edge = "top";
+      defaultRotation = 180;
+    } else if (yPercent >= 68) {
+      edge = "bottom";
+      defaultRotation = 0;
+    } else if (xPercent > 50) {
+      edge = "right";
+      defaultRotation = 270;
+    } else {
+      edge = "left";
+      defaultRotation = 90;
+    }
+
+    return {
+      seatIndex: idx,
+      xPercent,
+      yPercent,
+      edge,
+      defaultRotation,
+    };
+  });
+}
+
 /**
  * Physical seating coordinates arranged in clockwise order around a tabletop
- * for 2 to 5 players.
+ * for 2 to 5 players, supporting both rectangular and round tables.
  */
-export function getTableSeatSlots(playerCount: number): TableSeatSlot[] {
+export function getTableSeatSlots(
+  playerCount: number,
+  shape: TableShape = "rectangular",
+): TableSeatSlot[] {
+  if (shape === "round") {
+    return getRoundTableSeatSlots(playerCount);
+  }
+
   switch (playerCount) {
     case 2:
       return [

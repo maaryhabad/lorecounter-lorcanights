@@ -5,6 +5,8 @@ import {
   createMatch,
   getNextTurnPlayerIndex,
   getTableSeatSlots,
+  setMatchStartingPlayer,
+  setMatchTableShape,
   setMatchTurnDirection,
   shuffleArray,
   shuffleMatchSeats,
@@ -13,15 +15,25 @@ import {
 } from "../../src/domain/index.ts";
 
 describe("Table Seating & Turn Direction domain logic", () => {
-  it("provides physical tabletop coordinates for 2 to 5 players and fallback", () => {
-    expect(getTableSeatSlots(2)).toHaveLength(2);
-    expect(getTableSeatSlots(3)).toHaveLength(3);
-    expect(getTableSeatSlots(4)).toHaveLength(4);
-    expect(getTableSeatSlots(5)).toHaveLength(5);
-    expect(getTableSeatSlots(1)).toHaveLength(1);
-    expect(getTableSeatSlots(0)).toHaveLength(0);
-    expect(getTableSeatSlots(4)[0]?.defaultRotation).toBe(180);
-    expect(getTableSeatSlots(4)[2]?.defaultRotation).toBe(0);
+  it("provides physical tabletop coordinates for 2 to 5 players in rectangular and round shapes", () => {
+    expect(getTableSeatSlots(2, "rectangular")).toHaveLength(2);
+    expect(getTableSeatSlots(3, "rectangular")).toHaveLength(3);
+    expect(getTableSeatSlots(4, "rectangular")).toHaveLength(4);
+    expect(getTableSeatSlots(5, "rectangular")).toHaveLength(5);
+    expect(getTableSeatSlots(1, "rectangular")).toHaveLength(1);
+    expect(getTableSeatSlots(0, "rectangular")).toHaveLength(0);
+    expect(getTableSeatSlots(4, "rectangular")[0]?.defaultRotation).toBe(180);
+    expect(getTableSeatSlots(4, "rectangular")[2]?.defaultRotation).toBe(0);
+
+    // Round table places seat 0 at 12 o'clock (top) and distributes evenly clockwise
+    const round4 = getTableSeatSlots(4, "round");
+    expect(round4).toHaveLength(4);
+    expect(round4[0]?.edge).toBe("top");
+    expect(round4[1]?.edge).toBe("right");
+    expect(round4[2]?.edge).toBe("bottom");
+    expect(round4[3]?.edge).toBe("left");
+    expect(getTableSeatSlots(5, "round")).toHaveLength(5);
+    expect(getTableSeatSlots(0, "round")).toHaveLength(0);
   });
 
   it("swaps array items safely and ignores invalid indices", () => {
@@ -70,7 +82,7 @@ describe("Table Seating & Turn Direction domain logic", () => {
     expect(t3.state.roundNumber).toBe(2);
   });
 
-  it("swaps and shuffles match seats while preserving active and starting player identity", () => {
+  it("swaps, shuffles, switches table shape, and reorganizes turns clockwise when drawing starter", () => {
     const match = createMatch({
       players: [
         { id: "p1", name: "Alice", inks: ["amber"] },
@@ -100,8 +112,23 @@ describe("Table Seating & Turn Direction domain logic", () => {
     expect(shuffled.players[shuffled.activePlayerIndex]?.id).toBe("p2");
     expect(shuffled.players[shuffled.startingPlayerIndex]?.id).toBe("p2");
 
-    const reversed = setMatchTurnDirection(shuffled, "counterclockwise");
+    // Table shape switching
+    expect(setMatchTableShape(shuffled, "rectangular")).toBe(shuffled);
+    const roundMatch = setMatchTableShape(shuffled, "round");
+    expect(roundMatch.tableShape).toBe("round");
+
+    // Reversed then drawing a new starter forces clockwise turn progression from that seat
+    const reversed = setMatchTurnDirection(roundMatch, "counterclockwise");
     expect(reversed.turnDirection).toBe("counterclockwise");
     expect(setMatchTurnDirection(reversed, "counterclockwise")).toBe(reversed);
+
+    expect(setMatchStartingPlayer(reversed, -1)).toBe(reversed);
+    const drawn = setMatchStartingPlayer(reversed, 2);
+    expect(drawn.startingPlayerIndex).toBe(2);
+    expect(drawn.activePlayerIndex).toBe(2);
+    expect(drawn.turnDirection).toBe("clockwise");
+
+    const nextTurn = beginTurnTransition(drawn);
+    expect(nextTurn.state.activePlayerIndex).toBe(3);
   });
 });
