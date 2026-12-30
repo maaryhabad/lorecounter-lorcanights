@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import { parseContactQrInput } from "../domain/contactQr.ts";
 import { GameBoard } from "./components/GameBoard.tsx";
 import { SetupScreen } from "./components/SetupScreen.tsx";
 import { useAuthStore } from "./store/authStore.ts";
@@ -25,11 +26,26 @@ export function App() {
   const contactsModalOpen = useAuthStore((s) => s.contactsModalOpen);
   const settingsModalOpen = useAuthStore((s) => s.settingsModalOpen);
   const fetchMe = useAuthStore((s) => s.fetchMe);
+  const setPendingQrContact = useAuthStore((s) => s.setPendingQrContact);
+  const setContactsModalOpen = useAuthStore((s) => s.setContactsModalOpen);
 
   useEffect(() => {
     void hydrate();
     void fetchMe();
-  }, [hydrate, fetchMe]);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      const addContactParam = url.searchParams.get("addContact");
+      if (addContactParam) {
+        const parsed = parseContactQrInput(addContactParam);
+        if (parsed) {
+          setPendingQrContact(parsed);
+          setContactsModalOpen(true);
+        }
+        url.searchParams.delete("addContact");
+        window.history.replaceState({}, "", url.toString());
+      }
+    }
+  }, [hydrate, fetchMe, setPendingQrContact, setContactsModalOpen]);
 
   return (
     <>

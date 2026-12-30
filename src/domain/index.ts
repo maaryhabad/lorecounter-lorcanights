@@ -1,3 +1,4 @@
+export * from "./contactQr.ts";
 export * from "./engine.ts";
 export * from "./ocrParser.ts";
 export * from "./realtime.ts";

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ContactQrPayload } from "../../domain/contactQr.ts";
 import type { AuthUser, Contact, ContactDeck, InkColor } from "../../domain/types.ts";
 
 const AUTH_USER_CACHE_KEY = "lorcanights_auth_user_v1";
@@ -86,12 +87,13 @@ interface AuthStoreState {
   contacts: Contact[];
   contactsLoading: boolean;
   contactsModalOpen: boolean;
+  pendingQrContact: ContactQrPayload | null;
 
   fetchMe: () => Promise<void>;
   requestOtp: (email: string) => Promise<{
     ok: boolean;
     error?: string;
-    delivery?: "resend" | "dev_fallback";
+    delivery?: "brevo" | "resend" | "dev_fallback";
     devCode?: string;
   }>;
   verifyOtp: (
@@ -109,6 +111,7 @@ interface AuthStoreState {
     defaultInks: InkColor[];
     avatarColor?: string;
   }) => Promise<Contact | null>;
+  importContactFromQr: (payload: ContactQrPayload) => Promise<Contact | null>;
   deleteContact: (contactId: string) => Promise<boolean>;
   addContactDeck: (
     contactId: string,
@@ -124,6 +127,7 @@ interface AuthStoreState {
   setAuthModalOpen: (open: boolean) => void;
   setSettingsModalOpen: (open: boolean) => void;
   setContactsModalOpen: (open: boolean) => void;
+  setPendingQrContact: (payload: ContactQrPayload | null) => void;
 }
 
 export const useAuthStore = create<AuthStoreState>((set, get) => ({
@@ -134,6 +138,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
   contacts: loadCachedContacts(),
   contactsLoading: false,
   contactsModalOpen: false,
+  pendingQrContact: null,
 
   fetchMe: async () => {
     set({ authLoading: true });
@@ -419,7 +424,29 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     }
   },
 
+  importContactFromQr: async (payload) => {
+    const created = await get().createContact({
+      displayName: payload.name,
+      email: payload.email ?? null,
+      defaultInks: payload.inks ?? [],
+    });
+    if (!created) return null;
+    for (let i = 0; i < (payload.decks ?? []).length; i++) {
+      const deck = payload.decks[i];
+      if (!deck) continue;
+      await get().addContactDeck(created.id, {
+        name: deck.name,
+        nickname: deck.nickname ?? null,
+        inks: deck.inks,
+        isDefault: deck.isDefault ?? i === 0,
+      });
+    }
+    set({ pendingQrContact: null });
+    return get().contacts.find((c) => c.id === created.id) ?? created;
+  },
+
   setAuthModalOpen: (authModalOpen) => set({ authModalOpen }),
   setSettingsModalOpen: (settingsModalOpen) => set({ settingsModalOpen }),
   setContactsModalOpen: (contactsModalOpen) => set({ contactsModalOpen }),
+  setPendingQrContact: (pendingQrContact) => set({ pendingQrContact }),
 }));

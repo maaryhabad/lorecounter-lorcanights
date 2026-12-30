@@ -247,4 +247,95 @@ describe("Phase 5 UI Components — Tutorial, Email OTP Auth, Contacts/Decks, 3D
     expect(screen.getByText(/Partida #2 da sessão/i)).toBeInTheDocument();
     expect(screen.getByText(/Este QR Code vale para toda a sessão/i)).toBeInTheDocument();
   });
+
+  it("generates My Contact QR Code and imports a friend with decks & nickname from a Contact QR link", async () => {
+    const user = userEvent.setup();
+    const { buildContactQrUrl } = await import("../../src/domain/contactQr.ts");
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/contacts" && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ contacts: useAuthStore.getState().contacts }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "/api/contacts" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            contact: {
+              id: "cnt_qr_1",
+              displayName: "Ana QR",
+              email: "ana@lorcanights.test",
+              defaultInks: ["emerald", "sapphire"],
+              avatarColor: "#d99b26",
+              decks: [],
+            },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/api/contacts/cnt_qr_1/decks" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            deck: {
+              id: "cdck_qr_1",
+              contactId: "cnt_qr_1",
+              name: "Emerald/Sapphire Items",
+              nickname: "Bugigangas",
+              inks: ["emerald", "sapphire"],
+              isDefault: true,
+            },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    useAuthStore.setState({
+      user: {
+        id: "usr_1",
+        email: "mary@lorcanights.test",
+        displayName: "Mary",
+        createdAt: "2026-12-30T00:00:00.000Z",
+      },
+      contactsModalOpen: true,
+      pendingQrContact: null,
+    });
+
+    render(<ContactsModal />);
+
+    // 1. Open "Meu QR Code" tab
+    await user.click(screen.getByTestId("contacts-tab-myqr"));
+    expect(screen.getByTestId("my-contact-qr-box")).toBeInTheDocument();
+
+    // 2. Open "Escanear QR" tab and paste a Contact QR URL
+    await user.click(screen.getByTestId("contacts-tab-scan"));
+    const qrLink = buildContactQrUrl("https://lorecounter-lorcanights.maryh-abad.workers.dev", {
+      v: 1,
+      name: "Ana QR",
+      email: "ana@lorcanights.test",
+      inks: ["emerald", "sapphire"],
+      decks: [
+        {
+          name: "Emerald/Sapphire Items",
+          nickname: "Bugigangas",
+          inks: ["emerald", "sapphire"],
+          isDefault: true,
+        },
+      ],
+    });
+    await user.type(screen.getByTestId("qr-paste-input"), qrLink);
+    await user.click(screen.getByTestId("qr-parse-btn"));
+
+    // Preview appears with contact & deck nickname
+    expect(await screen.findByTestId("qr-contact-preview")).toHaveTextContent("Ana QR");
+    expect(screen.getByTestId("qr-contact-preview")).toHaveTextContent("Bugigangas");
+
+    // Confirm import -> saves contact + deck and switches back to Contacts list
+    await user.click(screen.getByTestId("confirm-qr-contact-btn"));
+    expect(await screen.findByText("Ana QR")).toBeInTheDocument();
+    expect(screen.getByText(/"Bugigangas"/)).toBeInTheDocument();
+  });
 });
