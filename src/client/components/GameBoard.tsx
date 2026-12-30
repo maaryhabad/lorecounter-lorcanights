@@ -3,7 +3,6 @@ import {
   Box,
   Crown,
   Focus,
-  Globe,
   HelpCircle,
   History,
   LayoutGrid,
@@ -30,7 +29,6 @@ import { computeTurnOrderIndices } from "../../domain/seating.ts";
 import type { TableShape } from "../../domain/types.ts";
 import { useTimerTick } from "../hooks/useTimerTick.ts";
 import { useWakeLock } from "../hooks/useWakeLock.ts";
-import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
 import { type BoardLayoutMode, useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
 import { EffectPickerModal } from "./EffectPickerModal.tsx";
@@ -159,7 +157,7 @@ function getSeatPlacementClasses(
 }
 
 export function GameBoard() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   useTimerTick();
   const wakeLock = useWakeLock();
 
@@ -201,7 +199,6 @@ export function GameBoard() {
   if (!match) return null;
 
   const activePlayer = getActivePlayer(match);
-  const currentLocale = (i18n.language === "en" ? "en" : "pt-BR") as SupportedLocale;
   const isCompact = layoutMode === "compact";
   const isFocus = layoutMode === "focus";
   const is3d = layoutMode === "tabletop3d";
@@ -410,15 +407,6 @@ export function GameBoard() {
               className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-amber-200 transition hover:border-amber-400/45 sm:min-h-10 sm:min-w-10"
             >
               <HelpCircle className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setAppLocale(currentLocale === "pt-BR" ? "en" : "pt-BR")}
-              aria-label="Toggle language"
-              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/10 bg-[#121829] px-2 text-xs font-semibold text-slate-200 hover:border-amber-400/45 sm:min-h-10"
-            >
-              <Globe className="h-3.5 w-3.5 text-amber-300" />
-              {currentLocale === "pt-BR" ? "PT" : "EN"}
             </button>
             <button
               type="button"

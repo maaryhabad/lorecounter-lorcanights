@@ -6,12 +6,12 @@ import {
   CloudOff,
   Dices,
   FolderHeart,
-  Globe,
   HelpCircle,
   Layers,
   Mail,
   Play,
   RotateCcw,
+  Settings,
   Shuffle,
   Smartphone,
   Sparkles,
@@ -32,7 +32,6 @@ import {
 } from "../../domain/index.ts";
 import type { InkColor, MatchMode, TableShape, TurnDirection } from "../../domain/types.ts";
 import { AdSlot } from "../ads/AdSlot.tsx";
-import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
 import { useAuthStore } from "../store/authStore.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
@@ -58,7 +57,7 @@ const INITIAL_DRAFT_PLAYERS: DraftPlayer[] = [
 ];
 
 export function SetupScreen() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const startNewMatch = useMatchStore((s) => s.startNewMatch);
   const createOnlineRoom = useMatchStore((s) => s.createOnlineRoom);
   const joinOnlineRoom = useMatchStore((s) => s.joinOnlineRoom);
@@ -76,6 +75,7 @@ export function SetupScreen() {
   const authUser = useAuthStore((s) => s.user);
   const contacts = useAuthStore((s) => s.contacts);
   const setAuthModalOpen = useAuthStore((s) => s.setAuthModalOpen);
+  const setSettingsModalOpen = useAuthStore((s) => s.setSettingsModalOpen);
   const setContactsModalOpen = useAuthStore((s) => s.setContactsModalOpen);
 
   const [mode, setMode] = useState<MatchMode>("single_device");
@@ -121,11 +121,6 @@ export function SetupScreen() {
   }, [pendingGroupDraft, clearPendingGroupDraft]);
 
   const activePlayers = draftPlayers.slice(0, playerCount);
-  const currentLocale = (i18n.language === "en" ? "en" : "pt-BR") as SupportedLocale;
-
-  const handleToggleLocale = () => {
-    setAppLocale(currentLocale === "pt-BR" ? "en" : "pt-BR");
-  };
 
   const handlePlayerCountChange = (count: number) => {
     setPlayerCount(count);
@@ -284,18 +279,14 @@ export function SetupScreen() {
               type="button"
               id="open-auth-btn"
               onClick={() => setAuthModalOpen(true)}
-              className={`inline-flex min-h-12 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition sm:text-sm ${
+              className={`inline-flex min-h-12 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition sm:text-sm ${
                 authUser
-                  ? "border-emerald-400/40 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20"
-                  : "border-white/15 bg-[#141926] text-slate-200 hover:border-amber-400/40 hover:text-amber-200"
+                  ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25"
+                  : "border-amber-300 bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow-md shadow-amber-500/25 hover:brightness-110"
               }`}
             >
-              {authUser ? (
-                <User className="h-4 w-4" />
-              ) : (
-                <Mail className="h-4 w-4 text-amber-300" />
-              )}
-              <span className="max-w-[120px] truncate">
+              {authUser ? <User className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
+              <span className="max-w-[130px] truncate">
                 {authUser ? authUser.displayName : t("auth.loginButton")}
               </span>
             </button>
@@ -324,23 +315,69 @@ export function SetupScreen() {
               type="button"
               id="open-tutorial-btn"
               onClick={() => setTutorialOpen(true)}
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-3 text-xs font-semibold text-amber-200 transition hover:border-amber-400/40 sm:px-3.5 sm:text-sm"
+              aria-label={t("tutorial.button")}
+              title={t("tutorial.button")}
+              className="inline-flex min-h-12 items-center gap-1.5 rounded-xl border border-white/15 bg-[#141926] px-3 text-xs font-semibold text-amber-200 transition hover:border-amber-400/40 sm:text-sm"
             >
               <HelpCircle className="h-4 w-4 text-amber-300" />
-              <span>{t("tutorial.button")}</span>
+              <span className="hidden sm:inline">{t("tutorial.button")}</span>
             </button>
 
             <button
               type="button"
-              onClick={handleToggleLocale}
-              aria-label="Toggle language"
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/10 bg-[#141926] px-3.5 text-sm font-medium text-slate-200 transition hover:border-amber-400/40 hover:text-amber-200"
+              id="open-settings-btn"
+              onClick={() => setSettingsModalOpen(true)}
+              aria-label={t("settings.button")}
+              title={t("settings.button")}
+              className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-white/15 bg-[#141926] text-slate-200 transition hover:border-amber-400/40 hover:text-amber-200"
             >
-              <Globe className="h-4 w-4 text-amber-300" />
-              <span>{currentLocale === "pt-BR" ? "PT-BR" : "EN"}</span>
+              <Settings className="h-4 w-4 text-amber-300" />
             </button>
           </div>
         </header>
+
+        {/* Prominent Login / Account Hero Card */}
+        <section
+          data-testid="login-highlight-card"
+          className={`surface-vellum flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 transition ${
+            authUser
+              ? "border-emerald-400/35 bg-emerald-500/[0.06]"
+              : "border-amber-400/55 bg-gradient-to-r from-amber-500/[0.14] via-amber-500/[0.06] to-transparent shadow-[0_0_28px_-8px_rgba(229,179,75,0.3)]"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
+                authUser
+                  ? "border-emerald-400/45 bg-emerald-500/20 text-emerald-200"
+                  : "border-amber-400/50 bg-amber-500/20 text-amber-200"
+              }`}
+            >
+              {authUser ? <User className="h-5 w-5" /> : <Mail className="h-5 w-5" />}
+            </div>
+            <div>
+              <p className="font-display text-sm font-bold text-amber-100 sm:text-base">
+                {authUser ? authUser.displayName : t("auth.bannerTitle")}
+              </p>
+              <p className="text-xs text-slate-300">
+                {authUser
+                  ? `${authUser.email} • ${t("auth.loggedInBadge")}`
+                  : t("auth.bannerSubtitle")}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAuthModalOpen(true)}
+            className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:text-sm ${
+              authUser
+                ? "border border-emerald-400/40 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25"
+                : "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20 hover:bg-amber-400"
+            }`}
+          >
+            {authUser ? t("auth.profileTitle") : t("auth.loginButton")}
+          </button>
+        </section>
 
         {/* Pending Offline Sync Indicator */}
         {pendingSyncCount > 0 && (

@@ -69,6 +69,7 @@ describe("Phase 5 UI Components — Tutorial, Email OTP Auth, Contacts/Decks, 3D
       if (url.endsWith("/api/auth/verify-otp")) {
         return new Response(
           JSON.stringify({
+            sessionToken: "tok_cached_1234567890abcdef",
             user: {
               id: "usr_1",
               email: "mary@lorcanights.test",
@@ -101,6 +102,12 @@ describe("Phase 5 UI Components — Tutorial, Email OTP Auth, Contacts/Decks, 3D
     await user.click(screen.getByTestId("verify-otp-btn"));
 
     expect(useAuthStore.getState().user?.email).toBe("mary@lorcanights.test");
+    expect(window.localStorage.getItem("lorcanights_auth_token_v1")).toBe(
+      "tok_cached_1234567890abcdef",
+    );
+    expect(window.localStorage.getItem("lorcanights_auth_user_v1")).toContain(
+      "mary@lorcanights.test",
+    );
     expect(fetchMock).toHaveBeenCalled();
   });
 

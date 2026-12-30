@@ -31,11 +31,13 @@ describe("UI Components & A11y (WCAG)", () => {
     await user.click(screen.getByRole("button", { name: "5" }));
     expect(screen.getAllByPlaceholderText(/Jogador \d/)).toHaveLength(5);
 
-    // Switch language to EN and back to PT-BR
-    await user.click(screen.getByRole("button", { name: "Toggle language" }));
+    // Switch language via App Settings modal (EN and back to PT-BR)
+    await user.click(screen.getByRole("button", { name: /Configurações/i }));
+    await user.click(await screen.findByTestId("settings-locale-en"));
     expect(screen.getByRole("button", { name: /Start Match/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Toggle language" }));
+    await user.click(screen.getByTestId("settings-locale-pt"));
+    await user.click(screen.getByRole("button", { name: /Fechar/i }));
     expect(screen.getByRole("button", { name: /Iniciar Partida/i })).toBeInTheDocument();
 
     // Run axe-core WCAG accessibility check

@@ -306,6 +306,20 @@ export const en = {
     saveName: "Save Name",
     logout: "Sign Out",
     savedName: "Name updated!",
+    bannerTitle: "Sign In with Email to Sync Everything",
+    bannerSubtitle:
+      "Save contacts, decks with nicknames, communities, and DB stats. Login stays saved in your browser automatically.",
+    loggedInBadge: "Signed in • Saved in browser",
+  },
+  settings: {
+    button: "Settings",
+    title: "App Settings",
+    subtitle: "Language, sound, and account preferences.",
+    languageLabel: "App Language",
+    soundLabel: "Sound Effects",
+    soundOn: "Enabled",
+    soundOff: "Muted",
+    accountLabel: "Account & Sync",
   },
   contacts: {
     button: "Contacts",

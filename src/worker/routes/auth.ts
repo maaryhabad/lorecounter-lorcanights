@@ -290,6 +290,7 @@ authRoutes.post(
     c.header("Set-Cookie", buildSessionCookieHeader(rawToken, isHttpsRequest(c)));
 
     return c.json({
+      sessionToken: rawToken,
       user: {
         id: userRow.id,
         email: userRow.email,

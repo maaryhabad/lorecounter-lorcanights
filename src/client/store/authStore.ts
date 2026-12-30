@@ -1,10 +1,88 @@
 import { create } from "zustand";
 import type { AuthUser, Contact, ContactDeck, InkColor } from "../../domain/types.ts";
 
+const AUTH_USER_CACHE_KEY = "lorcanights_auth_user_v1";
+const AUTH_TOKEN_CACHE_KEY = "lorcanights_auth_token_v1";
+const CONTACTS_CACHE_KEY = "lorcanights_contacts_v1";
+
+function loadCachedUser(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(AUTH_USER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthUser;
+    return parsed?.id && parsed?.email ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedUser(user: AuthUser | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (user) {
+      window.localStorage.setItem(AUTH_USER_CACHE_KEY, JSON.stringify(user));
+    } else {
+      window.localStorage.removeItem(AUTH_USER_CACHE_KEY);
+    }
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+export function getCachedSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_CACHE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedSessionToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_CACHE_KEY, token);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_CACHE_KEY);
+    }
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+function loadCachedContacts(): Contact[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CONTACTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Contact[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedContacts(contacts: Contact[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CONTACTS_CACHE_KEY, JSON.stringify(contacts));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getCachedSessionToken();
+  return token ? { ...extra, "X-Session-Token": token } : extra;
+}
+
 interface AuthStoreState {
   user: AuthUser | null;
   authLoading: boolean;
   authModalOpen: boolean;
+  settingsModalOpen: boolean;
   contacts: Contact[];
   contactsLoading: boolean;
   contactsModalOpen: boolean;
@@ -44,33 +122,44 @@ interface AuthStoreState {
   deleteContactDeck: (contactId: string, deckId: string) => Promise<boolean>;
 
   setAuthModalOpen: (open: boolean) => void;
+  setSettingsModalOpen: (open: boolean) => void;
   setContactsModalOpen: (open: boolean) => void;
 }
 
 export const useAuthStore = create<AuthStoreState>((set, get) => ({
-  user: null,
+  user: loadCachedUser(),
   authLoading: false,
   authModalOpen: false,
-  contacts: [],
+  settingsModalOpen: false,
+  contacts: loadCachedContacts(),
   contactsLoading: false,
   contactsModalOpen: false,
 
   fetchMe: async () => {
     set({ authLoading: true });
     try {
-      const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+      const res = await fetch("/api/auth/me", {
+        credentials: "same-origin",
+        headers: getAuthHeaders(),
+      });
       if (!res.ok) {
-        set({ user: null, authLoading: false });
+        set({ authLoading: false });
         return;
       }
       const data = (await res.json()) as { user: AuthUser | null };
-      set({ user: data.user ?? null, authLoading: false });
       if (data.user) {
+        saveCachedUser(data.user);
+        set({ user: data.user, authLoading: false });
         void get().fetchContacts();
       } else {
-        set({ contacts: [] });
+        // Server explicitly confirmed no active session
+        saveCachedUser(null);
+        saveCachedSessionToken(null);
+        saveCachedContacts([]);
+        set({ user: null, contacts: [], authLoading: false });
       }
     } catch {
+      // Offline: keep cached user & contacts in browser storage
       set({ authLoading: false });
     }
   },
@@ -114,9 +203,17 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
           ...(displayName?.trim() ? { displayName: displayName.trim() } : {}),
         }),
       });
-      const data = (await res.json()) as { user?: AuthUser; error?: string };
+      const data = (await res.json()) as {
+        user?: AuthUser;
+        sessionToken?: string;
+        error?: string;
+      };
       if (!res.ok || !data.user) {
         return { ok: false, error: data.error ?? "Invalid verification code" };
+      }
+      saveCachedUser(data.user);
+      if (data.sessionToken) {
+        saveCachedSessionToken(data.sessionToken);
       }
       set({ user: data.user });
       void get().fetchContacts();
@@ -130,13 +227,14 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     try {
       const res = await fetch("/api/auth/me", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "same-origin",
         body: JSON.stringify({ displayName: displayName.trim() }),
       });
       if (!res.ok) return false;
       const data = (await res.json()) as { user?: AuthUser };
       if (data.user) {
+        saveCachedUser(data.user);
         set({ user: data.user });
         return true;
       }
@@ -150,11 +248,15 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     try {
       await fetch("/api/auth/logout", {
         method: "POST",
+        headers: getAuthHeaders(),
         credentials: "same-origin",
       });
     } catch {
       // ignore
     }
+    saveCachedUser(null);
+    saveCachedSessionToken(null);
+    saveCachedContacts([]);
     set({ user: null, contacts: [] });
   },
 
@@ -165,13 +267,18 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     }
     set({ contactsLoading: true });
     try {
-      const res = await fetch("/api/contacts", { credentials: "same-origin" });
+      const res = await fetch("/api/contacts", {
+        credentials: "same-origin",
+        headers: getAuthHeaders(),
+      });
       if (!res.ok) {
         set({ contactsLoading: false });
         return;
       }
       const data = (await res.json()) as { contacts?: Contact[] };
-      set({ contacts: data.contacts ?? [], contactsLoading: false });
+      const list = data.contacts ?? [];
+      saveCachedContacts(list);
+      set({ contacts: list, contactsLoading: false });
     } catch {
       set({ contactsLoading: false });
     }
@@ -181,7 +288,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     try {
       const res = await fetch("/api/contacts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "same-origin",
         body: JSON.stringify({
           displayName: input.displayName.trim(),
@@ -193,11 +300,11 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       if (!res.ok) return null;
       const data = (await res.json()) as { contact?: Contact };
       if (!data.contact) return null;
-      set((state) => ({
-        contacts: [...state.contacts, data.contact as Contact].sort((a, b) =>
-          a.displayName.localeCompare(b.displayName),
-        ),
-      }));
+      const nextContacts = [...get().contacts, data.contact].sort((a, b) =>
+        a.displayName.localeCompare(b.displayName),
+      );
+      saveCachedContacts(nextContacts);
+      set({ contacts: nextContacts });
       return data.contact;
     } catch {
       return null;
@@ -208,12 +315,13 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     try {
       const res = await fetch(`/api/contacts/${encodeURIComponent(contactId)}`, {
         method: "DELETE",
+        headers: getAuthHeaders(),
         credentials: "same-origin",
       });
       if (!res.ok) return false;
-      set((state) => ({
-        contacts: state.contacts.filter((c) => c.id !== contactId),
-      }));
+      const nextContacts = get().contacts.filter((c) => c.id !== contactId);
+      saveCachedContacts(nextContacts);
+      set({ contacts: nextContacts });
       return true;
     } catch {
       return false;
@@ -224,7 +332,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     try {
       const res = await fetch(`/api/contacts/${encodeURIComponent(contactId)}/decks`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         credentials: "same-origin",
         body: JSON.stringify({
           name: input.name.trim(),
@@ -237,19 +345,19 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       const data = (await res.json()) as { deck?: ContactDeck };
       if (!data.deck) return null;
       const created = data.deck;
-      set((state) => ({
-        contacts: state.contacts.map((c) => {
-          if (c.id !== contactId) return c;
-          const prevDecks = input.isDefault
-            ? c.decks.map((d) => ({ ...d, isDefault: false }))
-            : c.decks;
-          return {
-            ...c,
-            defaultInks: input.isDefault ? created.inks : c.defaultInks,
-            decks: input.isDefault ? [created, ...prevDecks] : [...prevDecks, created],
-          };
-        }),
-      }));
+      const nextContacts = get().contacts.map((c) => {
+        if (c.id !== contactId) return c;
+        const prevDecks = input.isDefault
+          ? c.decks.map((d) => ({ ...d, isDefault: false }))
+          : c.decks;
+        return {
+          ...c,
+          defaultInks: input.isDefault ? created.inks : c.defaultInks,
+          decks: input.isDefault ? [created, ...prevDecks] : [...prevDecks, created],
+        };
+      });
+      saveCachedContacts(nextContacts);
+      set({ contacts: nextContacts });
       return created;
     } catch {
       return null;
@@ -262,7 +370,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
         `/api/contacts/${encodeURIComponent(contactId)}/decks/${encodeURIComponent(deckId)}`,
         {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
           credentials: "same-origin",
           body: JSON.stringify(input),
         },
@@ -271,18 +379,18 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       const data = (await res.json()) as { deck?: ContactDeck };
       if (!data.deck) return null;
       const updated = data.deck;
-      set((state) => ({
-        contacts: state.contacts.map((c) => {
-          if (c.id !== contactId) return c;
-          return {
-            ...c,
-            decks: c.decks.map((d) => {
-              if (d.id === deckId) return updated;
-              return updated.isDefault ? { ...d, isDefault: false } : d;
-            }),
-          };
-        }),
-      }));
+      const nextContacts = get().contacts.map((c) => {
+        if (c.id !== contactId) return c;
+        return {
+          ...c,
+          decks: c.decks.map((d) => {
+            if (d.id === deckId) return updated;
+            return updated.isDefault ? { ...d, isDefault: false } : d;
+          }),
+        };
+      });
+      saveCachedContacts(nextContacts);
+      set({ contacts: nextContacts });
       return updated;
     } catch {
       return null;
@@ -295,15 +403,16 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
         `/api/contacts/${encodeURIComponent(contactId)}/decks/${encodeURIComponent(deckId)}`,
         {
           method: "DELETE",
+          headers: getAuthHeaders(),
           credentials: "same-origin",
         },
       );
       if (!res.ok) return false;
-      set((state) => ({
-        contacts: state.contacts.map((c) =>
-          c.id === contactId ? { ...c, decks: c.decks.filter((d) => d.id !== deckId) } : c,
-        ),
-      }));
+      const nextContacts = get().contacts.map((c) =>
+        c.id === contactId ? { ...c, decks: c.decks.filter((d) => d.id !== deckId) } : c,
+      );
+      saveCachedContacts(nextContacts);
+      set({ contacts: nextContacts });
       return true;
     } catch {
       return false;
@@ -311,5 +420,6 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
   },
 
   setAuthModalOpen: (authModalOpen) => set({ authModalOpen }),
+  setSettingsModalOpen: (settingsModalOpen) => set({ settingsModalOpen }),
   setContactsModalOpen: (contactsModalOpen) => set({ contactsModalOpen }),
 }));

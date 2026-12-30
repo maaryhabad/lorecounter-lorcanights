@@ -308,6 +308,20 @@ export const ptBR = {
     saveName: "Salvar Nome",
     logout: "Sair",
     savedName: "Nome atualizado!",
+    bannerTitle: "Entre com seu Email para Sincronizar Tudo",
+    bannerSubtitle:
+      "Salve contatos, decks com apelidos, comunidades e estatísticas no banco. Login mantido automaticamente no navegador.",
+    loggedInBadge: "Conectado • Login salvo no navegador",
+  },
+  settings: {
+    button: "Configurações",
+    title: "Configurações do App",
+    subtitle: "Idioma, som e preferências da sua conta.",
+    languageLabel: "Idioma do Aplicativo",
+    soundLabel: "Efeitos Sonoros",
+    soundOn: "Ativado",
+    soundOff: "Silenciado",
+    accountLabel: "Conta & Sincronização",
   },
   contacts: {
     button: "Contatos",

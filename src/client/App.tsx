@@ -13,6 +13,9 @@ const AuthModal = lazy(() =>
 const ContactsModal = lazy(() =>
   import("./components/ContactsModal.tsx").then((m) => ({ default: m.ContactsModal })),
 );
+const SettingsModal = lazy(() =>
+  import("./components/SettingsModal.tsx").then((m) => ({ default: m.SettingsModal })),
+);
 
 export function App() {
   const match = useMatchStore((s) => s.match);
@@ -20,6 +23,7 @@ export function App() {
   const hydrate = useMatchStore((s) => s.hydrate);
   const authModalOpen = useAuthStore((s) => s.authModalOpen);
   const contactsModalOpen = useAuthStore((s) => s.contactsModalOpen);
+  const settingsModalOpen = useAuthStore((s) => s.settingsModalOpen);
   const fetchMe = useAuthStore((s) => s.fetchMe);
 
   useEffect(() => {
@@ -43,6 +47,11 @@ export function App() {
       {contactsModalOpen && (
         <Suspense fallback={null}>
           <ContactsModal />
+        </Suspense>
+      )}
+      {settingsModalOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal />
         </Suspense>
       )}
     </>

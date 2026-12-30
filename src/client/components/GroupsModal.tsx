@@ -25,7 +25,7 @@ import {
 } from "../../domain/index.ts";
 import type { Contact, InkColor, PlayerDeck } from "../../domain/types.ts";
 import { loadSavedGroupCodes, rememberGroupCode } from "../storage/syncQueue.ts";
-import { useAuthStore } from "../store/authStore.ts";
+import { getAuthHeaders, useAuthStore } from "../store/authStore.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
 
@@ -88,7 +88,10 @@ export function GroupsModal() {
     const savedCodes = loadSavedGroupCodes();
     const query = savedCodes.length > 0 ? `?codes=${encodeURIComponent(savedCodes.join(","))}` : "";
     try {
-      const res = await fetch(`/api/groups${query}`);
+      const res = await fetch(`/api/groups${query}`, {
+        credentials: "same-origin",
+        headers: getAuthHeaders(),
+      });
       if (!res.ok) return;
       const data = (await res.json()) as { groups?: GroupSummary[] };
       setGroups(data.groups ?? []);
@@ -103,6 +106,7 @@ export function GroupsModal() {
       try {
         const res = await fetch(
           `/api/groups/${encodeURIComponent(codeOrId)}?period=${period}&tableSize=${tableSize}`,
+          { credentials: "same-origin", headers: getAuthHeaders() },
         );
         if (!res.ok) {
           setErrorMsg(t("modes.roomNotFound"));
@@ -146,7 +150,8 @@ export function GroupsModal() {
     try {
       const res = await fetch("/api/groups", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           name: newGroupName.trim(),
           editPin: newGroupPin.trim() || undefined,
