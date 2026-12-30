@@ -1,5 +1,5 @@
 import type { RoomClientAction } from "../../domain/realtime.ts";
-import type { MatchState } from "../../domain/types.ts";
+import type { MatchState, SessionSeatingState } from "../../domain/types.ts";
 
 export type RoomConnectionStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
@@ -8,6 +8,8 @@ export interface RoomSyncEvent {
   groupId: string | null;
   state: MatchState;
   connectedCount: number;
+  sessionSeating?: SessionSeatingState;
+  matchNumber?: number;
   eventCue?: "trigger" | "turn" | "lore" | "timerWarning" | "timerExpired" | "victory";
 }
 
@@ -72,6 +74,8 @@ export class RoomWebSocketClient {
             groupId: msg.groupId ?? null,
             state: msg.state,
             connectedCount: msg.connectedCount ?? 1,
+            sessionSeating: msg.sessionSeating,
+            matchNumber: msg.matchNumber,
             eventCue: msg.eventCue,
           });
         } else if (msg.type === "ERROR" && msg.error) {

@@ -1,0 +1,249 @@
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+
+describe("Phase 5 Workers Integration — Email OTP, Contacts + Deck Nicknames, Communities & Session QR", () => {
+  it("authenticates via single-use email OTP, manages contacts with deck nicknames, and shares community stats", async () => {
+    // 1. Request single-use OTP
+    const otpRes = await SELF.fetch("http://example.com/api/auth/request-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "illumineer@lorcanights.test" }),
+    });
+    expect(otpRes.status).toBe(200);
+    const otpData = (await otpRes.json()) as { ok: boolean; devCode?: string };
+    expect(otpData.ok).toBe(true);
+    expect(otpData.devCode).toMatch(/^\d{6}$/);
+
+    // 2. Verify OTP and receive HttpOnly session cookie
+    const verifyRes = await SELF.fetch("http://example.com/api/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "illumineer@lorcanights.test",
+        code: otpData.devCode,
+        displayName: "Mary",
+      }),
+    });
+    expect(verifyRes.status).toBe(200);
+    const setCookie = verifyRes.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("lorcanights_session=");
+    const cookiePair = setCookie.split(";")[0] ?? "";
+
+    // 3. Reusing the exact same OTP must fail (single-use)
+    const replayRes = await SELF.fetch("http://example.com/api/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "illumineer@lorcanights.test",
+        code: otpData.devCode,
+      }),
+    });
+    expect(replayRes.status).toBe(400);
+
+    // 4. Verify /api/auth/me returns authenticated user
+    const meRes = await SELF.fetch("http://example.com/api/auth/me", {
+      headers: { Cookie: cookiePair },
+    });
+    expect(meRes.status).toBe(200);
+    const meData = (await meRes.json()) as { user: { email: string; displayName: string } | null };
+    expect(meData.user?.email).toBe("illumineer@lorcanights.test");
+    expect(meData.user?.displayName).toBe("Mary");
+
+    // 5. Create a contact and add a deck with a nickname (apelido)
+    const contactRes = await SELF.fetch("http://example.com/api/contacts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookiePair },
+      body: JSON.stringify({
+        displayName: "Lucas",
+        email: "lucas@lorcanights.test",
+        defaultInks: ["ruby", "amethyst"],
+      }),
+    });
+    expect(contactRes.status).toBe(201);
+    const { contact } = (await contactRes.json()) as { contact: { id: string } };
+
+    const deckRes = await SELF.fetch(`http://example.com/api/contacts/${contact.id}/decks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookiePair },
+      body: JSON.stringify({
+        name: "Ruby/Amethyst Bounce",
+        nickname: "Malévola Turbo",
+        inks: ["ruby", "amethyst"],
+        isDefault: true,
+      }),
+    });
+    expect(deckRes.status).toBe(201);
+    const { deck } = (await deckRes.json()) as { deck: { name: string; nickname: string | null } };
+    expect(deck.nickname).toBe("Malévola Turbo");
+
+    // 6. Create a community and import the contact with their deck + nickname
+    const groupRes = await SELF.fetch("http://example.com/api/groups", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookiePair },
+      body: JSON.stringify({ name: "Comunidade Lorcanights" }),
+    });
+    expect(groupRes.status).toBe(201);
+    const { group } = (await groupRes.json()) as { group: { id: string; inviteCode: string } };
+
+    const importRes = await SELF.fetch(`http://example.com/api/groups/${group.id}/players`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookiePair },
+      body: JSON.stringify({
+        displayName: "Lucas",
+        email: "lucas@lorcanights.test",
+        contactId: contact.id,
+        defaultInks: ["ruby", "amethyst"],
+        decks: [
+          {
+            name: "Ruby/Amethyst Bounce",
+            nickname: "Malévola Turbo",
+            inks: ["ruby", "amethyst"],
+            isDefault: true,
+          },
+        ],
+      }),
+    });
+    expect(importRes.status).toBe(201);
+    const imported = (await importRes.json()) as {
+      player: { id: string; decks: Array<{ id: string; nickname: string | null }> };
+    };
+    expect(imported.player.decks[0]?.nickname).toBe("Malévola Turbo");
+
+    // 7. Save a match with deckNickname and verify group stats expose it
+    const now = new Date().toISOString();
+    const saveMatchRes = await SELF.fetch(`http://example.com/api/groups/${group.id}/matches`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookiePair },
+      body: JSON.stringify({
+        id: "match_phase5_01",
+        mode: "multi_device",
+        targetLore: 20,
+        totalRounds: 7,
+        durationSeconds: 900,
+        startedAt: now,
+        finishedAt: now,
+        participants: [
+          {
+            id: "mp_1",
+            groupPlayerId: imported.player.id,
+            playerName: "Lucas",
+            inks: ["ruby", "amethyst"],
+            deckId: imported.player.decks[0]?.id ?? null,
+            deckName: "Ruby/Amethyst Bounce",
+            deckNickname: "Malévola Turbo",
+            finalLore: 20,
+            seatOrder: 0,
+            isWinner: true,
+          },
+          {
+            id: "mp_2",
+            groupPlayerId: null,
+            playerName: "Mary",
+            inks: ["amber", "steel"],
+            deckId: null,
+            deckName: "Amber/Steel Songs",
+            deckNickname: "Princesas Cantoras",
+            finalLore: 14,
+            seatOrder: 1,
+            isWinner: false,
+          },
+        ],
+      }),
+    });
+    expect(saveMatchRes.status).toBe(201);
+
+    // 8. Authenticated user sees their community in GET /api/groups without needing ?codes=
+    const myGroupsRes = await SELF.fetch("http://example.com/api/groups", {
+      headers: { Cookie: cookiePair },
+    });
+    expect(myGroupsRes.status).toBe(200);
+    const myGroups = (await myGroupsRes.json()) as { groups: Array<{ id: string }> };
+    expect(myGroups.groups.some((g) => g.id === group.id)).toBe(true);
+
+    const detailRes = await SELF.fetch(`http://example.com/api/groups/${group.inviteCode}`, {
+      headers: { Cookie: cookiePair },
+    });
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as {
+      stats: { deckStats: Array<{ deckName: string; deckNickname?: string | null; wins: number }> };
+    };
+    const bounceStat = detail.stats.deckStats.find((d) => d.deckName === "Ruby/Amethyst Bounce");
+    expect(bounceStat?.deckNickname).toBe("Malévola Turbo");
+    expect(bounceStat?.wins).toBe(1);
+  });
+
+  it("reuses the same session roomCode/QR across multiple matches while preserving table seating", async () => {
+    // 1. Create a session room with a round table
+    const createRoomRes = await SELF.fetch("http://example.com/api/rooms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        config: {
+          mode: "multi_device",
+          targetLore: 20,
+          tableShape: "round",
+          turnDirection: "clockwise",
+          players: [
+            { name: "Mary", inks: ["amber", "steel"], rotation: 180 },
+            { name: "Lucas", inks: ["ruby", "amethyst"], rotation: 0 },
+          ],
+        },
+      }),
+    });
+    expect(createRoomRes.status).toBe(201);
+    const room1 = (await createRoomRes.json()) as {
+      roomCode: string;
+      matchNumber: number;
+      state: { id: string; tableShape: string };
+    };
+    expect(room1.matchNumber).toBe(1);
+    expect(room1.state.tableShape).toBe("round");
+
+    // 2. Start Match #2 inside the SAME session room (different decks, no tableShape override)
+    const nextMatchRes = await SELF.fetch(
+      `http://example.com/api/rooms/${room1.roomCode}/next-match`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          config: {
+            mode: "multi_device",
+            targetLore: 20,
+            players: [
+              {
+                name: "Mary",
+                inks: ["emerald", "sapphire"],
+                deckName: "Emerald/Sapphire Items",
+                deckNickname: "Bugigangas",
+              },
+              {
+                name: "Lucas",
+                inks: ["amethyst", "steel"],
+                deckName: "Amethyst/Steel Tempo",
+                deckNickname: "Broom Control",
+              },
+            ],
+          },
+        }),
+      },
+    );
+    expect(nextMatchRes.status).toBe(200);
+    const room2 = (await nextMatchRes.json()) as {
+      roomCode: string;
+      matchNumber: number;
+      state: {
+        id: string;
+        tableShape: string;
+        players: Array<{ name: string; rotation: number; deckNickname?: string | null }>;
+      };
+    };
+
+    // Exact same session roomCode / QR link, new match ID, match #2, and preserved round table & rotations!
+    expect(room2.roomCode).toBe(room1.roomCode);
+    expect(room2.matchNumber).toBe(2);
+    expect(room2.state.id).not.toBe(room1.state.id);
+    expect(room2.state.tableShape).toBe("round");
+    expect(room2.state.players[0]?.rotation).toBe(180);
+    expect(room2.state.players[0]?.deckNickname).toBe("Bugigangas");
+  });
+});

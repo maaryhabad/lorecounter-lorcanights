@@ -1,16 +1,21 @@
 import {
   ArrowDown,
   ArrowUp,
+  BookUser,
   Clock,
   CloudOff,
   Dices,
   FolderHeart,
   Globe,
+  HelpCircle,
+  Layers,
+  Mail,
   Play,
   RotateCcw,
   Shuffle,
   Smartphone,
   Sparkles,
+  User,
   Users,
   X,
 } from "lucide-react";
@@ -28,9 +33,11 @@ import {
 import type { InkColor, MatchMode, TableShape, TurnDirection } from "../../domain/types.ts";
 import { AdSlot } from "../ads/AdSlot.tsx";
 import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
+import { useAuthStore } from "../store/authStore.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
 import { TableSeatingModal } from "./TableSeatingModal.tsx";
+import { TutorialModal } from "./TutorialModal.tsx";
 
 interface DraftPlayer {
   id: string;
@@ -39,6 +46,7 @@ interface DraftPlayer {
   groupPlayerId?: string | null;
   deckId?: string | null;
   deckName?: string | null;
+  deckNickname?: string | null;
 }
 
 const INITIAL_DRAFT_PLAYERS: DraftPlayer[] = [
@@ -59,10 +67,16 @@ export function SetupScreen() {
   const roomError = useMatchStore((s) => s.roomError);
   const setGroupsModalOpen = useMatchStore((s) => s.setGroupsModalOpen);
   const activeGroupName = useMatchStore((s) => s.activeGroupName);
+  const groupPlayerDecks = useMatchStore((s) => s.groupPlayerDecks);
   const unlinkActiveGroup = useMatchStore((s) => s.unlinkActiveGroup);
   const pendingGroupDraft = useMatchStore((s) => s.pendingGroupDraft);
   const clearPendingGroupDraft = useMatchStore((s) => s.clearPendingGroupDraft);
   const pendingSyncCount = useMatchStore((s) => s.pendingSyncCount);
+
+  const authUser = useAuthStore((s) => s.user);
+  const contacts = useAuthStore((s) => s.contacts);
+  const setAuthModalOpen = useAuthStore((s) => s.setAuthModalOpen);
+  const setContactsModalOpen = useAuthStore((s) => s.setContactsModalOpen);
 
   const [mode, setMode] = useState<MatchMode>("single_device");
   const [joinRoomCode, setJoinRoomCode] = useState("");
@@ -78,6 +92,7 @@ export function SetupScreen() {
   const [turnDirection, setTurnDirection] = useState<TurnDirection>("clockwise");
   const [tableShape, setTableShape] = useState<TableShape>("rectangular");
   const [seatingOpen, setSeatingOpen] = useState<boolean>(false);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(false);
   const [drawnLabel, setDrawnLabel] = useState<string | null>(null);
   const [dieRoll, setDieRoll] = useState<number | null>(null);
 
@@ -96,6 +111,7 @@ export function SetupScreen() {
               groupPlayerId: gp.groupPlayerId,
               deckId: gp.deckId ?? null,
               deckName: gp.deckName ?? null,
+              deckNickname: gp.deckNickname ?? null,
             }
           : slot;
       }),
@@ -190,6 +206,7 @@ export function SetupScreen() {
       groupPlayerId: p.groupPlayerId ?? null,
       deckId: p.deckId ?? null,
       deckName: p.deckName ?? null,
+      deckNickname: p.deckNickname ?? null,
     }));
     return {
       mode,
@@ -201,6 +218,27 @@ export function SetupScreen() {
       timerDurationSeconds: timerSeconds,
       extraTurnsEnabled,
     };
+  };
+
+  const handleSelectDraftDeck = (
+    playerIdx: number,
+    deck: { id: string; name: string; nickname?: string | null; inks: InkColor[] } | null,
+  ) => {
+    setDraftPlayers((prev) =>
+      prev.map((p, idx) => {
+        if (idx !== playerIdx) return p;
+        if (!deck) {
+          return { ...p, deckId: null, deckName: null, deckNickname: null };
+        }
+        return {
+          ...p,
+          deckId: deck.id,
+          deckName: deck.name,
+          deckNickname: deck.nickname ?? null,
+          inks: [...deck.inks],
+        };
+      }),
+    );
   };
 
   const handleStart = async () => {
@@ -244,12 +282,52 @@ export function SetupScreen() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              id="open-auth-btn"
+              onClick={() => setAuthModalOpen(true)}
+              className={`inline-flex min-h-12 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition sm:text-sm ${
+                authUser
+                  ? "border-emerald-400/40 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20"
+                  : "border-white/15 bg-[#141926] text-slate-200 hover:border-amber-400/40 hover:text-amber-200"
+              }`}
+            >
+              {authUser ? (
+                <User className="h-4 w-4" />
+              ) : (
+                <Mail className="h-4 w-4 text-amber-300" />
+              )}
+              <span className="max-w-[120px] truncate">
+                {authUser ? authUser.displayName : t("auth.loginButton")}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              id="open-contacts-btn"
+              onClick={() => setContactsModalOpen(true)}
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-3.5 text-xs font-semibold text-slate-200 transition hover:border-amber-400/40 hover:text-amber-200 sm:text-sm"
+            >
+              <BookUser className="h-4 w-4 text-amber-300" />
+              <span>{t("contacts.button")}</span>
+            </button>
+
+            <button
+              type="button"
               id="open-groups-btn"
               onClick={() => setGroupsModalOpen(true)}
               className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 sm:text-sm"
             >
               <FolderHeart className="h-4 w-4" />
               <span>{t("groups.button")}</span>
+            </button>
+
+            <button
+              type="button"
+              id="open-tutorial-btn"
+              onClick={() => setTutorialOpen(true)}
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-3 text-xs font-semibold text-amber-200 transition hover:border-amber-400/40 sm:px-3.5 sm:text-sm"
+            >
+              <HelpCircle className="h-4 w-4 text-amber-300" />
+              <span>{t("tutorial.button")}</span>
             </button>
 
             <button
@@ -430,6 +508,19 @@ export function SetupScreen() {
           <div className="space-y-3">
             {activePlayers.map((player, index) => {
               const isStarter = startingIndex === index;
+              const groupDecks = player.groupPlayerId
+                ? (groupPlayerDecks[player.groupPlayerId] ?? [])
+                : [];
+              const matchingContact = contacts.find(
+                (c) => c.displayName.trim().toLowerCase() === player.name.trim().toLowerCase(),
+              );
+              const availableDecks: Array<{
+                id: string;
+                name: string;
+                nickname?: string | null;
+                inks: InkColor[];
+              }> = groupDecks.length > 0 ? groupDecks : (matchingContact?.decks ?? []);
+
               return (
                 <div
                   key={player.id}
@@ -484,6 +575,30 @@ export function SetupScreen() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Per-player Saved Deck Picker (from Community or Contacts) */}
+                  {availableDecks.length > 0 && (
+                    <div className="mt-2.5 flex items-center gap-2">
+                      <Layers className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      <select
+                        aria-label={`${t("decks.label")} — ${player.name}`}
+                        value={player.deckId ?? ""}
+                        onChange={(e) => {
+                          const found = availableDecks.find((d) => d.id === e.target.value) ?? null;
+                          handleSelectDraftDeck(index, found);
+                        }}
+                        className="min-h-10 flex-1 rounded-lg border border-amber-400/30 bg-[#141926] px-2.5 text-xs font-medium text-amber-100 focus:border-amber-400 focus:outline-none"
+                      >
+                        <option value="">{t("decks.customInks")}</option>
+                        {availableDecks.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.nickname ? `${d.nickname} — ${d.name}` : d.name} (
+                            {d.inks.map((i) => t(`inks.${i}`)).join(" / ")})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   {/* Ink Selector */}
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -681,6 +796,7 @@ export function SetupScreen() {
         onSelectStarter={setStartingIndex}
         onClose={() => setSeatingOpen(false)}
       />
+      <TutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
     </main>
   );
 }

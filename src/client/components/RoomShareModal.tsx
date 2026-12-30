@@ -1,4 +1,4 @@
-import { Check, Copy, Users, Wifi, X } from "lucide-react";
+import { Check, Copy, Sparkles, Users, Wifi, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMatchStore } from "../store/matchStore.ts";
@@ -9,14 +9,16 @@ export function RoomShareModal() {
   const open = useMatchStore((s) => s.roomShareOpen);
   const connectedPeers = useMatchStore((s) => s.connectedPeers);
   const roomStatus = useMatchStore((s) => s.roomStatus);
+  const activeSessionRound = useMatchStore((s) => s.activeSessionRound);
   const setRoomShareOpen = useMatchStore((s) => s.setRoomShareOpen);
 
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Session-level QR URL: multiple matches run under the exact same link!
   const shareUrl =
     typeof window !== "undefined" && roomCode
-      ? `${window.location.origin}/?room=${encodeURIComponent(roomCode)}`
+      ? `${window.location.origin}/?session=${encodeURIComponent(roomCode)}`
       : "";
 
   useEffect(() => {
@@ -66,10 +68,10 @@ export function RoomShareModal() {
       <div className="surface-vellum w-full max-w-md rounded-2xl border border-amber-400/45 p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 id="room-share-title" className="text-base font-bold text-amber-200">
-              {t("room.title")}
+            <h2 id="room-share-title" className="font-display text-base font-bold text-amber-200">
+              {t("sessionRoom.title")}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">{t("room.scanHint")}</p>
+            <p className="mt-0.5 text-xs text-slate-400">{t("sessionRoom.multiMatchHint")}</p>
           </div>
           <button
             type="button"
@@ -82,9 +84,16 @@ export function RoomShareModal() {
         </div>
 
         <div className="mt-4 flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#0b0f17] p-5">
-          <span className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
-            {t("room.codeLabel")}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+              {t("sessionRoom.codeLabel")}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+              <Sparkles className="h-3 w-3" />
+              {t("sessionRoom.matchBadge", { round: activeSessionRound })}
+            </span>
+          </div>
+
           <span
             data-testid="room-code-display"
             className="font-mono text-3xl font-bold tracking-widest text-amber-300"

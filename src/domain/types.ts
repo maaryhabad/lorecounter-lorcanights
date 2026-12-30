@@ -21,10 +21,51 @@ export interface PlayerDeck {
   id: string;
   groupPlayerId: string;
   name: string;
+  nickname?: string | null;
   inks: InkColor[];
   isDefault: boolean;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface ContactDeck {
+  id: string;
+  contactId: string;
+  name: string;
+  nickname: string | null;
+  inks: InkColor[];
+  isDefault: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Contact {
+  id: string;
+  displayName: string;
+  email: string | null;
+  defaultInks: InkColor[];
+  avatarColor: string;
+  decks: ContactDeck[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SessionSeatingState {
+  tableShape: TableShape;
+  turnDirection: TurnDirection;
+  configured: boolean;
+  seatOrder: Array<{
+    name: string;
+    groupPlayerId?: string | null;
+    rotation: SeatRotation;
+  }>;
 }
 
 export type TriggerPhase = "START_OF_TURN" | "END_OF_TURN" | "ON_EVENT" | "PASSIVE";
@@ -78,6 +119,7 @@ export interface PlayerConfig {
   groupPlayerId?: string | null;
   deckId?: string | null;
   deckName?: string | null;
+  deckNickname?: string | null;
 }
 
 export interface Player {
@@ -90,6 +132,7 @@ export interface Player {
   groupPlayerId?: string | null;
   deckId?: string | null;
   deckName?: string | null;
+  deckNickname?: string | null;
 }
 
 export interface ActiveEffect {

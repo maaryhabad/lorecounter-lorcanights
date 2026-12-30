@@ -7,6 +7,7 @@ export interface StoredMatchParticipant {
   inks: InkColor[];
   deckId?: string | null;
   deckName?: string | null;
+  deckNickname?: string | null;
   finalLore: number;
   seatOrder: number;
   isWinner: boolean;
@@ -59,6 +60,7 @@ export interface DeckStatEntry {
   deckKey: string;
   deckId: string | null;
   deckName: string;
+  deckNickname?: string | null;
   inks: InkColor[];
   matchesPlayed: number;
   wins: number;
@@ -155,6 +157,7 @@ export function computeGroupStats(
     {
       deckId: string | null;
       deckName: string;
+      deckNickname: string | null;
       inks: InkColor[];
       matchesPlayed: number;
       wins: number;
@@ -204,14 +207,17 @@ export function computeGroupStats(
       if (trimmedDeck) {
         const deckKey = participant.deckId ?? `name:${trimmedDeck.toLowerCase()}`;
         const existingDeck = deckMap.get(deckKey);
+        const trimmedNickname = participant.deckNickname?.trim() || null;
         if (existingDeck) {
           existingDeck.matchesPlayed += 1;
           existingDeck.wins += participant.isWinner ? 1 : 0;
           existingDeck.deckName = trimmedDeck;
+          if (trimmedNickname) existingDeck.deckNickname = trimmedNickname;
         } else {
           deckMap.set(deckKey, {
             deckId: participant.deckId ?? null,
             deckName: trimmedDeck,
+            deckNickname: trimmedNickname,
             inks: [...new Set(participant.inks)].sort() as InkColor[],
             matchesPlayed: 1,
             wins: participant.isWinner ? 1 : 0,
@@ -257,6 +263,7 @@ export function computeGroupStats(
       deckKey,
       deckId: entry.deckId,
       deckName: entry.deckName,
+      deckNickname: entry.deckNickname,
       inks: entry.inks,
       matchesPlayed: entry.matchesPlayed,
       wins: entry.wins,

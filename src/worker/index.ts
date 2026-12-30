@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { MatchRoom } from "./durable-objects/MatchRoom.ts";
 import { structuredLogger } from "./middleware/logger.ts";
+import { authRoutes } from "./routes/auth.ts";
 import { catalogRoutes } from "./routes/catalog.ts";
+import { contactRoutes } from "./routes/contacts.ts";
 import { groupRoutes } from "./routes/groups.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { roomRoutes } from "./routes/rooms.ts";
@@ -12,6 +14,8 @@ const app = new Hono<{ Bindings: Env }>();
 app.use("/api/*", structuredLogger);
 
 app.route("/api/health", healthRoutes);
+app.route("/api/auth", authRoutes);
+app.route("/api/contacts", contactRoutes);
 app.route("/api/catalog", catalogRoutes);
 app.route("/api/rooms", roomRoutes);
 app.route("/api/groups", groupRoutes);

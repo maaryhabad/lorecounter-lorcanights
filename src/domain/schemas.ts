@@ -50,6 +50,7 @@ export const playerConfigSchema = z.object({
   groupPlayerId: z.string().min(1).max(80).nullable().optional(),
   deckId: z.string().min(1).max(80).nullable().optional(),
   deckName: z.string().trim().max(60).nullable().optional(),
+  deckNickname: z.string().trim().max(60).nullable().optional(),
 });
 
 export const matchConfigSchema = z.object({

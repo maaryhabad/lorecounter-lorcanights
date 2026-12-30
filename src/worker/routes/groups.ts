@@ -16,6 +16,7 @@ import {
   updatePlayerDeckSchema,
 } from "../../domain/index.ts";
 import type { InkColor, MatchMode, PlayerDeck } from "../../domain/types.ts";
+import { getAuthenticatedUser } from "../lib/auth.ts";
 import { hashPin, verifyPin } from "../lib/crypto.ts";
 import { rateLimit } from "../middleware/rateLimit.ts";
 
@@ -33,6 +34,8 @@ export interface GroupPlayerRow {
   display_name: string;
   default_inks: string;
   avatar_color: string;
+  contact_id: string | null;
+  email: string | null;
   created_at: string;
 }
 
@@ -40,6 +43,7 @@ interface PlayerDeckRow {
   id: string;
   group_player_id: string;
   name: string;
+  nickname: string | null;
   inks: string;
   is_default: number;
   created_at: string;
@@ -69,6 +73,7 @@ interface ParticipantRow {
   inks: string;
   deck_id: string | null;
   deck_name: string | null;
+  deck_nickname: string | null;
   final_lore: number;
   seat_order: number;
   is_winner: number;
@@ -130,7 +135,7 @@ async function loadGroupMatches(db: D1Database, groupId: string): Promise<Stored
   const partRes = await db
     .prepare(
       `SELECT mp.id, mp.match_id, mp.group_player_id, mp.player_name, mp.inks,
-              mp.deck_id, mp.deck_name, mp.final_lore, mp.seat_order, mp.is_winner
+              mp.deck_id, mp.deck_name, mp.deck_nickname, mp.final_lore, mp.seat_order, mp.is_winner
        FROM match_participants mp
        INNER JOIN matches m ON m.id = mp.match_id
        WHERE m.group_id = ?
@@ -149,6 +154,7 @@ async function loadGroupMatches(db: D1Database, groupId: string): Promise<Stored
       inks: parseJsonArray<InkColor>(p.inks),
       deckId: p.deck_id,
       deckName: p.deck_name,
+      deckNickname: p.deck_nickname,
       finalLore: p.final_lore,
       seatOrder: p.seat_order,
       isWinner: Boolean(p.is_winner),
@@ -175,6 +181,7 @@ async function loadGroupMatches(db: D1Database, groupId: string): Promise<Stored
 export const groupRoutes = new Hono<{ Bindings: Env }>();
 
 groupRoutes.get("/", async (c) => {
+  const user = await getAuthenticatedUser(c);
   const codesParam = c.req.query("codes") ?? "";
   const codes = codesParam
     .split(",")
@@ -183,6 +190,25 @@ groupRoutes.get("/", async (c) => {
     .slice(0, 20);
 
   const groupsMap = new Map<string, GroupRow>();
+
+  // Load all communities the authenticated user belongs to (via membership or player email)
+  if (user) {
+    const memberRes = await c.env.DB.prepare(
+      `SELECT DISTINCT g.id, g.invite_code, g.name, g.edit_pin_hash, g.created_at
+       FROM groups g
+       LEFT JOIN group_memberships gm ON gm.group_id = g.id
+       LEFT JOIN group_players gp ON gp.group_id = g.id
+       WHERE gm.user_id = ? OR lower(gp.email) = ?
+       ORDER BY g.created_at DESC
+       LIMIT 50`,
+    )
+      .bind(user.id, user.email.toLowerCase())
+      .all<GroupRow>();
+
+    for (const row of memberRes.results ?? []) {
+      groupsMap.set(row.id, row);
+    }
+  }
 
   for (const code of codes) {
     const found = await findGroup(c.env.DB, code);
@@ -218,6 +244,7 @@ groupRoutes.post(
       return c.json({ error: "Invalid group payload", details: parsed.error.flatten() }, 400);
     }
 
+    const user = await getAuthenticatedUser(c);
     const id = createId("grp", cryptoRng);
     const inviteCode = generateShortCode("GRP", cryptoRng);
     const editPinHash = parsed.data.editPin ? await hashPin(parsed.data.editPin) : null;
@@ -229,11 +256,20 @@ groupRoutes.post(
       .bind(id, inviteCode, parsed.data.name, editPinHash, now)
       .run();
 
+    if (user) {
+      await c.env.DB.prepare(
+        "INSERT OR IGNORE INTO group_memberships (user_id, group_id, role, created_at) VALUES (?, ?, 'owner', ?)",
+      )
+        .bind(user.id, id, now)
+        .run();
+    }
+
     const createdPlayers = [];
     for (const player of parsed.data.players) {
       const playerId = createId("gpl", cryptoRng);
       await c.env.DB.prepare(
-        "INSERT INTO group_players (id, group_id, display_name, default_inks, avatar_color, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        `INSERT INTO group_players (id, group_id, display_name, default_inks, avatar_color, contact_id, email, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           playerId,
@@ -241,6 +277,8 @@ groupRoutes.post(
           player.displayName,
           JSON.stringify(player.defaultInks),
           player.avatarColor,
+          player.contactId ?? null,
+          player.email ?? null,
           now,
         )
         .run();
@@ -250,6 +288,8 @@ groupRoutes.post(
         displayName: player.displayName,
         defaultInks: player.defaultInks,
         avatarColor: player.avatarColor,
+        contactId: player.contactId ?? null,
+        email: player.email ?? null,
       });
     }
 
@@ -275,14 +315,27 @@ groupRoutes.get("/:codeOrId", async (c) => {
     return c.json({ error: "Group not found" }, 404);
   }
 
+  // Ensure any signed-in player who opens a community gets persistent membership access to its stats
+  const user = await getAuthenticatedUser(c);
+  if (user) {
+    await c.env.DB.prepare(
+      "INSERT OR IGNORE INTO group_memberships (user_id, group_id, role, created_at) VALUES (?, ?, 'member', ?)",
+    )
+      .bind(user.id, group.id, new Date().toISOString())
+      .run();
+  }
+
   const playersRes = await c.env.DB.prepare(
-    "SELECT id, group_id, display_name, default_inks, avatar_color, created_at FROM group_players WHERE group_id = ? ORDER BY display_name ASC",
+    `SELECT id, group_id, display_name, default_inks, avatar_color, contact_id, email, created_at
+     FROM group_players
+     WHERE group_id = ?
+     ORDER BY display_name ASC`,
   )
     .bind(group.id)
     .all<GroupPlayerRow>();
 
   const decksRes = await c.env.DB.prepare(
-    `SELECT pd.id, pd.group_player_id, pd.name, pd.inks, pd.is_default, pd.created_at, pd.updated_at
+    `SELECT pd.id, pd.group_player_id, pd.name, pd.nickname, pd.inks, pd.is_default, pd.created_at, pd.updated_at
      FROM player_decks pd
      INNER JOIN group_players gp ON gp.id = pd.group_player_id
      WHERE gp.group_id = ?
@@ -298,6 +351,7 @@ groupRoutes.get("/:codeOrId", async (c) => {
       id: d.id,
       groupPlayerId: d.group_player_id,
       name: d.name,
+      nickname: d.nickname,
       inks: parseJsonArray<InkColor>(d.inks),
       isDefault: Boolean(d.is_default),
       createdAt: d.created_at,
@@ -312,6 +366,8 @@ groupRoutes.get("/:codeOrId", async (c) => {
     displayName: p.display_name,
     defaultInks: parseJsonArray<InkColor>(p.default_inks),
     avatarColor: p.avatar_color,
+    contactId: p.contact_id,
+    email: p.email,
     decks: decksByPlayer.get(p.id) ?? [],
   }));
 
@@ -360,18 +416,70 @@ groupRoutes.post("/:codeOrId/players", async (c) => {
 
   const playerId = createId("gpl", cryptoRng);
   const now = new Date().toISOString();
-  await c.env.DB.prepare(
-    "INSERT INTO group_players (id, group_id, display_name, default_inks, avatar_color, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-  )
-    .bind(
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO group_players (id, group_id, display_name, default_inks, avatar_color, contact_id, email, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
       playerId,
       group.id,
       parsed.data.displayName,
       JSON.stringify(parsed.data.defaultInks),
       parsed.data.avatarColor,
+      parsed.data.contactId ?? null,
+      parsed.data.email ?? null,
       now,
+    ),
+  ];
+
+  const createdDecks: PlayerDeck[] = [];
+  for (const deck of parsed.data.decks ?? []) {
+    const deckId = createId("dck", cryptoRng);
+    const nickname = deck.nickname?.trim() || null;
+    statements.push(
+      c.env.DB.prepare(
+        `INSERT INTO player_decks (id, group_player_id, name, nickname, inks, is_default, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        deckId,
+        playerId,
+        deck.name,
+        nickname,
+        JSON.stringify(deck.inks),
+        deck.isDefault ? 1 : 0,
+        now,
+        now,
+      ),
+    );
+    createdDecks.push({
+      id: deckId,
+      groupPlayerId: playerId,
+      name: deck.name,
+      nickname,
+      inks: deck.inks,
+      isDefault: deck.isDefault,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  await c.env.DB.batch(statements);
+
+  // If this player's email already has an account, link their membership automatically
+  if (parsed.data.email) {
+    const existingUser = await c.env.DB.prepare(
+      "SELECT id FROM users WHERE lower(email) = ? LIMIT 1",
     )
-    .run();
+      .bind(parsed.data.email.toLowerCase())
+      .first<{ id: string }>();
+    if (existingUser) {
+      await c.env.DB.prepare(
+        "INSERT OR IGNORE INTO group_memberships (user_id, group_id, role, created_at) VALUES (?, ?, 'member', ?)",
+      )
+        .bind(existingUser.id, group.id, now)
+        .run();
+    }
+  }
 
   return c.json(
     {
@@ -381,7 +489,9 @@ groupRoutes.post("/:codeOrId/players", async (c) => {
         displayName: parsed.data.displayName,
         defaultInks: parsed.data.defaultInks,
         avatarColor: parsed.data.avatarColor,
-        decks: [],
+        contactId: parsed.data.contactId ?? null,
+        email: parsed.data.email ?? null,
+        decks: createdDecks,
       },
     },
     201,
@@ -438,6 +548,7 @@ groupRoutes.post("/:codeOrId/players/:playerId/decks", async (c) => {
 
   const deckId = createId("dck", cryptoRng);
   const now = new Date().toISOString();
+  const nickname = parsed.data.nickname?.trim() || null;
   const statements: D1PreparedStatement[] = [];
 
   if (parsed.data.isDefault) {
@@ -454,12 +565,13 @@ groupRoutes.post("/:codeOrId/players/:playerId/decks", async (c) => {
 
   statements.push(
     c.env.DB.prepare(
-      `INSERT INTO player_decks (id, group_player_id, name, inks, is_default, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO player_decks (id, group_player_id, name, nickname, inks, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       deckId,
       playerId,
       parsed.data.name,
+      nickname,
       JSON.stringify(parsed.data.inks),
       parsed.data.isDefault ? 1 : 0,
       now,
@@ -475,6 +587,7 @@ groupRoutes.post("/:codeOrId/players/:playerId/decks", async (c) => {
         id: deckId,
         groupPlayerId: playerId,
         name: parsed.data.name,
+        nickname,
         inks: parsed.data.inks,
         isDefault: parsed.data.isDefault,
         createdAt: now,
@@ -497,7 +610,7 @@ groupRoutes.patch("/:codeOrId/players/:playerId/decks/:deckId", async (c) => {
   const playerId = c.req.param("playerId");
   const deckId = c.req.param("deckId");
   const existing = await c.env.DB.prepare(
-    `SELECT pd.id, pd.group_player_id, pd.name, pd.inks, pd.is_default, pd.created_at, pd.updated_at
+    `SELECT pd.id, pd.group_player_id, pd.name, pd.nickname, pd.inks, pd.is_default, pd.created_at, pd.updated_at
      FROM player_decks pd
      INNER JOIN group_players gp ON gp.id = pd.group_player_id
      WHERE pd.id = ? AND pd.group_player_id = ? AND gp.group_id = ?`,
@@ -522,6 +635,8 @@ groupRoutes.patch("/:codeOrId/players/:playerId/decks/:deckId", async (c) => {
   }
 
   const nextName = parsed.data.name ?? existing.name;
+  const nextNickname =
+    parsed.data.nickname !== undefined ? parsed.data.nickname?.trim() || null : existing.nickname;
   const nextInks = parsed.data.inks ?? parseJsonArray<InkColor>(existing.inks);
   const nextDefault =
     parsed.data.isDefault !== undefined ? parsed.data.isDefault : Boolean(existing.is_default);
@@ -542,8 +657,8 @@ groupRoutes.patch("/:codeOrId/players/:playerId/decks/:deckId", async (c) => {
 
   statements.push(
     c.env.DB.prepare(
-      "UPDATE player_decks SET name = ?, inks = ?, is_default = ?, updated_at = ? WHERE id = ?",
-    ).bind(nextName, JSON.stringify(nextInks), nextDefault ? 1 : 0, now, deckId),
+      "UPDATE player_decks SET name = ?, nickname = ?, inks = ?, is_default = ?, updated_at = ? WHERE id = ?",
+    ).bind(nextName, nextNickname, JSON.stringify(nextInks), nextDefault ? 1 : 0, now, deckId),
   );
 
   await c.env.DB.batch(statements);
@@ -553,6 +668,7 @@ groupRoutes.patch("/:codeOrId/players/:playerId/decks/:deckId", async (c) => {
       id: deckId,
       groupPlayerId: playerId,
       name: nextName,
+      nickname: nextNickname,
       inks: nextInks,
       isDefault: nextDefault,
       createdAt: existing.created_at,
@@ -666,8 +782,8 @@ groupRoutes.post("/:codeOrId/matches", async (c) => {
     statements.push(
       c.env.DB.prepare(
         `INSERT INTO match_participants
-         (id, match_id, group_player_id, player_name, inks, deck_id, deck_name, final_lore, seat_order, is_winner)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, match_id, group_player_id, player_name, inks, deck_id, deck_name, deck_nickname, final_lore, seat_order, is_winner)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         p.id,
         data.id,
@@ -676,6 +792,7 @@ groupRoutes.post("/:codeOrId/matches", async (c) => {
         JSON.stringify(p.inks),
         p.deckId ?? null,
         p.deckName ?? null,
+        p.deckNickname ?? null,
         p.finalLore,
         p.seatOrder,
         p.isWinner ? 1 : 0,

@@ -332,37 +332,43 @@ export function TableSeatingModal({
             </div>
           )}
 
-          {/* Interactive Tabletop Map (Drag & Drop + Tap-to-Swap) */}
+          {/* Session-once Seating Notice */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-amber-500/[0.08] px-3 py-2 text-xs text-amber-100">
+            <span className="font-semibold text-amber-200">{t("seating.sessionOnceBadge")}</span>
+            <span className="text-[11px] text-slate-300">{t("seating.sessionOnceHint")}</span>
+          </div>
+
+          {/* Interactive 3D Tabletop Map (Drag & Drop + Tap-to-Swap) */}
           <div
             data-testid="table-seating-canvas"
             data-table-shape={tableShape}
-            className="relative mx-auto h-80 w-full max-w-xl select-none rounded-2xl border border-white/10 bg-[#0b0f17] p-4 sm:h-88"
+            className="seating-stage-3d relative mx-auto h-80 w-full max-w-xl select-none rounded-2xl border border-amber-400/20 bg-[radial-gradient(ellipse_at_50%_40%,rgba(229,179,75,0.09),#090d16_75%)] p-4 sm:h-88"
           >
-            {/* Table Surface: Rectangular vs Round */}
+            {/* 3D Table Surface: Rectangular vs Round */}
             <div
               data-testid="table-surface"
-              className={`absolute flex flex-col items-center justify-center border border-amber-400/30 bg-gradient-to-br from-[#162033] to-[#0f1624] shadow-inner transition-all duration-300 ${
+              className={`seating-table-3d absolute flex flex-col items-center justify-center border-2 border-amber-400/40 transition-all duration-300 ${
                 isRound
                   ? "left-1/2 top-1/2 h-44 w-44 -translate-x-1/2 -translate-y-1/2 rounded-full sm:h-48 sm:w-48"
                   : "inset-x-[18%] inset-y-[26%] rounded-3xl"
               }`}
             >
               {turnDirection === "clockwise" ? (
-                <RotateCw className="h-7 w-7 text-amber-400/65" />
+                <RotateCw className="h-7 w-7 text-amber-400/75" />
               ) : (
-                <RotateCcw className="h-7 w-7 text-amber-400/65" />
+                <RotateCcw className="h-7 w-7 text-amber-400/75" />
               )}
-              <span className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-amber-100/80">
                 {isRound ? t("seating.round") : t("seating.rectangular")}
               </span>
               {selectedSeat !== null && !drag?.isDragging && (
-                <span className="mt-1 flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                <span className="mt-1 flex items-center gap-1 rounded-full bg-amber-500/25 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200">
                   <ArrowLeftRight className="h-3 w-3" />
                   {t("seating.tapToSwap")}
                 </span>
               )}
               {drag?.isDragging && (
-                <span className="mt-1 rounded-full bg-amber-500/25 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                <span className="mt-1 rounded-full bg-amber-500/30 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200">
                   {t("seating.dropHere")}
                 </span>
               )}

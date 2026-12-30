@@ -109,3 +109,80 @@
 .active-turn-aura {
   animation: activeTurnGlow 3.2s ease-in-out infinite;
 }
+
+/* 3D Enchanted Lorcana Tabletop Stage */
+.tabletop-3d-stage {
+  perspective: 1450px;
+  perspective-origin: 50% 42%;
+}
+
+.tabletop-3d-surface {
+  transform: rotateX(10deg) scale(0.975);
+  transform-style: preserve-3d;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(248, 216, 124, 0.12) 0%, transparent 58%),
+    radial-gradient(circle at 18% 82%, rgba(157, 91, 210, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 82% 20%, rgba(46, 125, 209, 0.14) 0%, transparent 45%),
+    linear-gradient(160deg, #171d32 0%, #0d1324 52%, #090d19 100%);
+  border: 2px solid rgba(229, 179, 75, 0.34);
+  box-shadow:
+    inset 0 2px 18px rgba(248, 216, 124, 0.14),
+    inset 0 -18px 34px rgba(0, 0, 0, 0.72),
+    0 10px 0 #261a0e,
+    0 16px 0 #160f08,
+    0 34px 72px -12px rgba(0, 0, 0, 0.94);
+  transition:
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 420ms ease;
+}
+
+.tabletop-3d-round {
+  border-radius: 3.5rem;
+}
+
+.player-mat-3d {
+  transform: translateZ(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(248, 216, 124, 0.2),
+    0 6px 0 rgba(6, 9, 18, 0.92),
+    0 18px 32px -10px rgba(0, 0, 0, 0.86);
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms ease;
+}
+
+.player-mat-3d-active {
+  transform: translateZ(26px) translateY(-3px);
+  box-shadow:
+    0 0 0 2px rgba(248, 216, 124, 0.9),
+    0 8px 0 rgba(18, 13, 6, 0.95),
+    0 24px 44px -8px rgba(229, 179, 75, 0.45),
+    inset 0 0 26px -6px rgba(248, 216, 124, 0.24);
+}
+
+/* 3D Miniature Table inside TableSeatingModal */
+.seating-stage-3d {
+  perspective: 950px;
+}
+
+.seating-table-3d {
+  transform: rotateX(24deg);
+  transform-style: preserve-3d;
+  background:
+    radial-gradient(circle at 50% 35%, rgba(248, 216, 124, 0.14), transparent 65%),
+    linear-gradient(155deg, #1d2944 0%, #10182b 60%, #0b1120 100%);
+  box-shadow:
+    inset 0 2px 12px rgba(248, 216, 124, 0.16),
+    0 10px 0 #2b1e10,
+    0 16px 0 #171009,
+    0 28px 40px -8px rgba(0, 0, 0, 0.88);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabletop-3d-surface,
+  .player-mat-3d,
+  .player-mat-3d-active,
+  .seating-table-3d {
+    transform: none;
+  }
+}

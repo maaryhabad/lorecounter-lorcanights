@@ -82,15 +82,68 @@ export const roomActionSchema = z.discriminatedUnion("type", [
     startingPlayerIndex: z.number().int().min(0).max(4),
   }),
   z.object({
+    type: z.literal("START_NEXT_MATCH"),
+    config: matchConfigSchema,
+  }),
+  z.object({
     type: z.literal("PING"),
   }),
 ]);
 
-export type RoomClientAction = z.infer<typeof roomActionSchema>;
+export type RoomClientAction = z.input<typeof roomActionSchema>;
 
 export const createRoomRequestSchema = z.object({
   config: matchConfigSchema,
   groupId: z.string().min(1).max(64).nullable().optional(),
+});
+
+export const nextSessionMatchRequestSchema = z.object({
+  config: matchConfigSchema,
+});
+
+export const requestOtpSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(160),
+});
+
+export const verifyOtpSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(160),
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Code must be 6 digits"),
+  displayName: z.string().trim().min(1).max(48).optional(),
+});
+
+export const updateProfileSchema = z.object({
+  displayName: z.string().trim().min(1).max(48),
+});
+
+export const createContactSchema = z.object({
+  displayName: z.string().trim().min(1).max(32),
+  email: z.string().trim().toLowerCase().email().max(160).nullable().optional(),
+  defaultInks: z.array(inkColorSchema).max(2).optional().default([]),
+  avatarColor: z.string().trim().max(24).optional().default("#d99b26"),
+});
+
+export const updateContactSchema = z.object({
+  displayName: z.string().trim().min(1).max(32).optional(),
+  email: z.string().trim().toLowerCase().email().max(160).nullable().optional(),
+  defaultInks: z.array(inkColorSchema).max(2).optional(),
+  avatarColor: z.string().trim().max(24).optional(),
+});
+
+export const createContactDeckSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  nickname: z.string().trim().max(60).nullable().optional(),
+  inks: z.array(inkColorSchema).min(1).max(2),
+  isDefault: z.boolean().optional().default(false),
+});
+
+export const updateContactDeckSchema = z.object({
+  name: z.string().trim().min(1).max(60).optional(),
+  nickname: z.string().trim().max(60).nullable().optional(),
+  inks: z.array(inkColorSchema).min(1).max(2).optional(),
+  isDefault: z.boolean().optional(),
 });
 
 export const createGroupRequestSchema = z.object({
@@ -102,6 +155,8 @@ export const createGroupRequestSchema = z.object({
         displayName: z.string().trim().min(1).max(32),
         defaultInks: z.array(inkColorSchema).max(2).optional().default([]),
         avatarColor: z.string().trim().max(24).optional().default("#d99b26"),
+        contactId: z.string().min(1).max(80).nullable().optional(),
+        email: z.string().trim().toLowerCase().email().max(160).nullable().optional(),
       }),
     )
     .max(30)
@@ -113,16 +168,31 @@ export const addGroupPlayerSchema = z.object({
   displayName: z.string().trim().min(1).max(32),
   defaultInks: z.array(inkColorSchema).max(2).optional().default([]),
   avatarColor: z.string().trim().max(24).optional().default("#d99b26"),
+  contactId: z.string().min(1).max(80).nullable().optional(),
+  email: z.string().trim().toLowerCase().email().max(160).nullable().optional(),
+  decks: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(60),
+        nickname: z.string().trim().max(60).nullable().optional(),
+        inks: z.array(inkColorSchema).min(1).max(2),
+        isDefault: z.boolean().optional().default(false),
+      }),
+    )
+    .max(20)
+    .optional(),
 });
 
 export const createPlayerDeckSchema = z.object({
   name: z.string().trim().min(1).max(60),
+  nickname: z.string().trim().max(60).nullable().optional(),
   inks: z.array(inkColorSchema).min(1).max(2),
   isDefault: z.boolean().optional().default(false),
 });
 
 export const updatePlayerDeckSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
+  nickname: z.string().trim().max(60).nullable().optional(),
   inks: z.array(inkColorSchema).min(1).max(2).optional(),
   isDefault: z.boolean().optional(),
 });
@@ -151,6 +221,7 @@ export const saveGroupMatchSchema = z.object({
         inks: z.array(inkColorSchema).max(2),
         deckId: z.string().min(1).max(80).nullable().optional(),
         deckName: z.string().trim().max(60).nullable().optional(),
+        deckNickname: z.string().trim().max(60).nullable().optional(),
         finalLore: z.number().int().min(0).max(500),
         seatOrder: z.number().int().min(0).max(10),
         isWinner: z.boolean(),

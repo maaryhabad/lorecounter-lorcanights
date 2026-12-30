@@ -1,10 +1,16 @@
 import {
   ArrowRightCircle,
+  Box,
+  Crown,
+  Focus,
   Globe,
+  HelpCircle,
   History,
   LayoutGrid,
   List,
   LogOut,
+  Minus,
+  Plus,
   QrCode,
   Redo2,
   RotateCcw,
@@ -17,6 +23,7 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { canRedo, canUndo, getActivePlayer } from "../../domain/engine.ts";
 import { computeTurnOrderIndices } from "../../domain/seating.ts";
@@ -24,7 +31,8 @@ import type { TableShape } from "../../domain/types.ts";
 import { useTimerTick } from "../hooks/useTimerTick.ts";
 import { useWakeLock } from "../hooks/useWakeLock.ts";
 import { type SupportedLocale, setAppLocale } from "../i18n/index.ts";
-import { useMatchStore } from "../store/matchStore.ts";
+import { type BoardLayoutMode, useMatchStore } from "../store/matchStore.ts";
+import { INK_THEMES } from "../styles/inks.ts";
 import { EffectPickerModal } from "./EffectPickerModal.tsx";
 import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { PlayerPanel } from "./PlayerPanel.tsx";
@@ -32,7 +40,10 @@ import { RoomShareModal } from "./RoomShareModal.tsx";
 import { TableSeatingModal } from "./TableSeatingModal.tsx";
 import { TimerBar } from "./TimerBar.tsx";
 import { TriggerModal } from "./TriggerModal.tsx";
+import { TutorialModal } from "./TutorialModal.tsx";
 import { VictoryModal } from "./VictoryModal.tsx";
+
+const LAYOUT_CYCLE: readonly BoardLayoutMode[] = ["tabletop3d", "focus", "tabletop", "compact"];
 
 /**
  * Returns Tailwind CSS Grid container classes that fill the iPad/tablet viewport
@@ -164,6 +175,7 @@ export function GameBoard() {
   const undoAction = useMatchStore((s) => s.undoAction);
   const redoAction = useMatchStore((s) => s.redoAction);
   const passTurn = useMatchStore((s) => s.passTurn);
+  const changeLore = useMatchStore((s) => s.changeLore);
   const setHistoryOpen = useMatchStore((s) => s.setHistoryOpen);
   const seatingModalOpen = useMatchStore((s) => s.seatingModalOpen);
   const setSeatingModalOpen = useMatchStore((s) => s.setSeatingModalOpen);
@@ -174,11 +186,25 @@ export function GameBoard() {
   const setStartingPlayer = useMatchStore((s) => s.setStartingPlayer);
   const exitToSetup = useMatchStore((s) => s.exitToSetup);
 
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
+
+  const activePlayerId = match ? getActivePlayer(match).id : null;
+
+  // Automatically snap mobile focus back to the active player whenever the turn changes
+  useEffect(() => {
+    if (activePlayerId) {
+      setInspectedPlayerId(null);
+    }
+  }, [activePlayerId]);
+
   if (!match) return null;
 
   const activePlayer = getActivePlayer(match);
   const currentLocale = (i18n.language === "en" ? "en" : "pt-BR") as SupportedLocale;
   const isCompact = layoutMode === "compact";
+  const isFocus = layoutMode === "focus";
+  const is3d = layoutMode === "tabletop3d";
   const tableShape: TableShape = match.tableShape ?? "rectangular";
   const turnDirection = match.turnDirection ?? "clockwise";
 
@@ -192,59 +218,80 @@ export function GameBoard() {
     rankBySeat.set(seatIdx, pos + 1);
   });
 
+  const handleCycleLayout = () => {
+    const idx = LAYOUT_CYCLE.indexOf(layoutMode);
+    const next = LAYOUT_CYCLE[(idx + 1) % LAYOUT_CYCLE.length] ?? "tabletop3d";
+    setLayoutMode(next);
+  };
+
+  const layoutLabel =
+    layoutMode === "tabletop3d"
+      ? t("table3d.mode3d")
+      : layoutMode === "focus"
+        ? t("table3d.modeFocus")
+        : layoutMode === "tabletop"
+          ? t("table3d.mode2d")
+          : t("table3d.modeCompact");
+
   const handleExit = () => {
     if (window.confirm(t("board.confirmNewMatch"))) {
       exitToSetup();
     }
   };
 
+  const focusedPlayer =
+    (inspectedPlayerId ? match.players.find((p) => p.id === inspectedPlayerId) : null) ??
+    activePlayer;
+  const focusedSeatIdx = match.players.findIndex((p) => p.id === focusedPlayer.id);
+  const otherPlayers = match.players.filter((p) => p.id !== focusedPlayer.id);
+
   return (
     <div
       className={`lorcana-arena-bg flex w-full flex-col ${
-        isCompact ? "min-h-dvh" : "min-h-dvh sm:h-dvh sm:overflow-hidden"
+        isCompact || isFocus ? "min-h-dvh" : "min-h-dvh sm:h-dvh sm:overflow-hidden"
       }`}
     >
       {/* Sleek Single-Row Magical Top HUD */}
-      <header className="sticky top-0 z-30 shrink-0 border-b border-amber-300/15 bg-[#070a14]/90 px-3 py-2 backdrop-blur-md sm:px-4">
+      <header className="sticky top-0 z-30 shrink-0 border-b border-amber-300/15 bg-[#070a14]/92 px-2.5 py-2 backdrop-blur-md sm:px-4">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
           {/* Round / Turn & Active Player */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <img
               src="/favicon.svg"
               alt=""
-              className="h-8 w-8 rounded-xl border border-amber-400/35 shadow-sm shadow-amber-500/20"
+              className="h-7 w-7 rounded-lg border border-amber-400/35 shadow-sm shadow-amber-500/20 sm:h-8 sm:w-8 sm:rounded-xl"
             />
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <h1 className="font-display text-sm font-bold tracking-wide text-amber-200 sm:text-base">
+                <h1 className="font-display text-xs font-bold tracking-wide text-amber-200 sm:text-base">
                   {t("board.round", { round: match.roundNumber })}
                 </h1>
-                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-200">
+                <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-200 sm:text-[11px]">
                   {t("board.turn", { turn: match.turnNumber })}
                 </span>
                 {match.sessionRoundNumber && (
                   <span
                     data-testid="session-round-badge"
-                    className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200"
+                    className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 sm:text-[11px]"
                   >
                     {t("decks.sessionRound", { round: match.sessionRoundNumber })}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-[11px] text-slate-400 sm:text-xs">
                 {t("board.activeTurn")}:{" "}
                 <strong className="font-display text-amber-200">{activePlayer.name}</strong>
               </p>
             </div>
           </div>
 
-          {/* Real-time Room Pill */}
+          {/* Real-time Session Pill */}
           {roomCode && (
             <button
               type="button"
               data-testid="room-hud-badge"
               onClick={() => setRoomShareOpen(true)}
-              className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-3 text-xs font-semibold transition ${
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition sm:min-h-10 sm:gap-2 sm:px-3 ${
                 roomStatus === "connected"
                   ? "border-emerald-400/40 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20"
                   : "border-amber-400/40 bg-amber-500/15 text-amber-200"
@@ -274,7 +321,7 @@ export function GameBoard() {
               onClick={undoAction}
               aria-label={t("board.undo")}
               title={t("board.undo")}
-              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-200 transition hover:border-amber-400/45 disabled:opacity-35"
+              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-200 transition hover:border-amber-400/45 disabled:opacity-35 sm:min-h-10 sm:min-w-10"
             >
               <Undo2 className="h-4 w-4" />
             </button>
@@ -284,7 +331,7 @@ export function GameBoard() {
               onClick={redoAction}
               aria-label={t("board.redo")}
               title={t("board.redo")}
-              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-200 transition hover:border-amber-400/45 disabled:opacity-35"
+              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-200 transition hover:border-amber-400/45 disabled:opacity-35 sm:min-h-10 sm:min-w-10"
             >
               <Redo2 className="h-4 w-4" />
             </button>
@@ -293,7 +340,7 @@ export function GameBoard() {
               onClick={() => setHistoryOpen(true)}
               aria-label={t("board.log")}
               title={t("board.log")}
-              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-200 transition hover:border-amber-400/45"
+              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-200 transition hover:border-amber-400/45 sm:min-h-10 sm:min-w-10"
             >
               <History className="h-4 w-4" />
             </button>
@@ -302,7 +349,7 @@ export function GameBoard() {
               onClick={toggleMute}
               aria-label={soundMuted ? t("board.unmute") : t("board.mute")}
               title={soundMuted ? t("board.unmute") : t("board.mute")}
-              className={`inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border transition ${
+              className={`inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border transition sm:min-h-10 sm:min-w-10 ${
                 soundMuted
                   ? "border-rose-400/40 bg-rose-500/15 text-rose-200"
                   : "border-white/10 bg-[#121829] text-slate-200 hover:border-amber-400/45"
@@ -317,7 +364,7 @@ export function GameBoard() {
                 aria-pressed={wakeLock.active}
                 aria-label={wakeLock.active ? t("board.wakeLockOn") : t("board.wakeLockOff")}
                 title={wakeLock.active ? t("board.wakeLockOn") : t("board.wakeLockOff")}
-                className={`inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border transition ${
+                className={`inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border transition sm:min-h-10 sm:min-w-10 ${
                   wakeLock.active
                     ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
                     : "border-white/10 bg-[#121829] text-slate-400 hover:text-slate-200"
@@ -332,24 +379,43 @@ export function GameBoard() {
               onClick={() => setSeatingModalOpen(true)}
               aria-label={t("seating.button")}
               title={t("seating.button")}
-              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-500/12 text-amber-200 transition hover:bg-amber-500/22"
+              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-500/12 text-amber-200 transition hover:bg-amber-500/22 sm:min-h-10 sm:min-w-10"
             >
               <Users className="h-4 w-4" />
             </button>
             <button
               type="button"
-              onClick={() => setLayoutMode(isCompact ? "tabletop" : "compact")}
-              aria-label={isCompact ? t("board.layoutTable") : t("board.layoutCompact")}
-              title={isCompact ? t("board.layoutTable") : t("board.layoutCompact")}
-              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-200 transition hover:border-amber-400/45"
+              data-testid="layout-mode-btn"
+              onClick={handleCycleLayout}
+              aria-label={layoutLabel}
+              title={layoutLabel}
+              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-amber-400/30 bg-[#121829] px-2 text-[11px] font-semibold text-amber-200 transition hover:border-amber-400/60 sm:min-h-10 sm:px-2.5"
             >
-              {isCompact ? <LayoutGrid className="h-4 w-4" /> : <List className="h-4 w-4" />}
+              {is3d ? (
+                <Box className="h-4 w-4" />
+              ) : isFocus ? (
+                <Focus className="h-4 w-4" />
+              ) : isCompact ? (
+                <List className="h-4 w-4" />
+              ) : (
+                <LayoutGrid className="h-4 w-4" />
+              )}
+              <span className="hidden md:inline">{layoutLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTutorialOpen(true)}
+              aria-label={t("tutorial.button")}
+              title={t("tutorial.button")}
+              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-amber-200 transition hover:border-amber-400/45 sm:min-h-10 sm:min-w-10"
+            >
+              <HelpCircle className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => setAppLocale(currentLocale === "pt-BR" ? "en" : "pt-BR")}
               aria-label="Toggle language"
-              className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-white/10 bg-[#121829] px-2 text-xs font-semibold text-slate-200 hover:border-amber-400/45"
+              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/10 bg-[#121829] px-2 text-xs font-semibold text-slate-200 hover:border-amber-400/45 sm:min-h-10"
             >
               <Globe className="h-3.5 w-3.5 text-amber-300" />
               {currentLocale === "pt-BR" ? "PT" : "EN"}
@@ -359,7 +425,7 @@ export function GameBoard() {
               onClick={handleExit}
               aria-label={t("board.newMatch")}
               title={t("board.newMatch")}
-              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-300 transition hover:border-rose-400/40 hover:text-rose-200"
+              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-white/10 bg-[#121829] text-slate-300 transition hover:border-rose-400/40 hover:text-rose-200 sm:min-h-10 sm:min-w-10"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -367,85 +433,220 @@ export function GameBoard() {
         </div>
       </header>
 
-      {/* Enchanted Tabletop Arena — Exact 1:1 Physical Seat Layout */}
-      <main
-        className={`relative mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 sm:min-h-0 sm:p-3.5 ${
-          isCompact ? "pb-24" : ""
-        }`}
-      >
-        {/* Subtle Luminous Round Table Ring Backdrop */}
-        {!isCompact && tableShape === "round" && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-1/2 hidden h-[76%] aspect-square -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-300/18 bg-[radial-gradient(circle,rgba(229,179,75,0.06)_0%,transparent_70%)] shadow-[0_0_60px_-15px_rgba(229,179,75,0.2)] sm:block"
-          />
-        )}
-
-        <div
-          data-testid="game-arena-grid"
-          data-table-shape={tableShape}
-          className={`relative z-10 grid flex-1 gap-2.5 sm:min-h-0 sm:gap-3.5 ${getArenaGridClasses(
-            match.players.length,
-            tableShape,
-            isCompact,
-          )}`}
+      {/* Main Arena: Mobile Active-Turn Focus Mode OR 3D / 2D / Compact Tabletop */}
+      {isFocus ? (
+        <main
+          data-testid="mobile-focus-arena"
+          className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-3 p-3 pb-24"
         >
-          {/* Decorative Inkwell Centerpiece for 4-player Round Table on iPad/Desktop */}
-          {!isCompact && tableShape === "round" && match.players.length === 4 && (
-            <div
-              aria-hidden="true"
-              className="hidden lg:col-start-2 lg:row-start-2 lg:flex lg:items-center lg:justify-center"
+          {/* Return to active player banner if inspecting an opponent */}
+          {focusedPlayer.id !== activePlayer.id && (
+            <button
+              type="button"
+              onClick={() => setInspectedPlayerId(null)}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/20 px-3 text-xs font-bold text-amber-100 shadow-sm"
             >
-              <div className="flex h-36 w-36 flex-col items-center justify-center rounded-full border border-amber-300/30 bg-[#070a14]/80 text-center shadow-[0_0_40px_-10px_rgba(229,179,75,0.35)] backdrop-blur-md">
-                {turnDirection === "clockwise" ? (
-                  <RotateCw className="h-7 w-7 text-amber-300/75" />
-                ) : (
-                  <RotateCcw className="h-7 w-7 text-amber-300/75" />
-                )}
-                <span className="mt-1.5 font-display text-xs font-bold tracking-wider text-amber-200">
-                  {t("board.round", { round: match.roundNumber })}
-                </span>
-                <span className="text-[10px] text-slate-400">
-                  {t("board.turn", { turn: match.turnNumber })}
-                </span>
-              </div>
-            </div>
+              <Crown className="h-4 w-4 text-amber-300" />
+              <span>{t("table3d.backToActiveTurn", { name: activePlayer.name })}</span>
+            </button>
           )}
 
-          {match.players.map((player, idx) => {
-            const playerEffects = match.activeEffects.filter(
-              (eff) =>
-                eff.sourcePlayerId === player.id ||
-                (eff.targetScope === "SPECIFIC_PLAYER" && eff.targetPlayerId === player.id),
-            );
-            const placementClasses = getSeatPlacementClasses(
-              idx,
-              match.players.length,
-              tableShape,
-              isCompact,
-            );
-            return (
-              <PlayerPanel
-                key={player.id}
-                player={player}
-                isActiveTurn={player.id === activePlayer.id}
-                turnRank={rankBySeat.get(idx)}
-                targetLore={match.targetLore}
-                effects={playerEffects}
-                allowRotation={!isCompact}
-                compact={isCompact}
-                tableShape={tableShape}
-                className={placementClasses}
+          {/* Hero Active-Turn Player Panel */}
+          <div className="flex-1">
+            <PlayerPanel
+              player={focusedPlayer}
+              isActiveTurn={focusedPlayer.id === activePlayer.id}
+              turnRank={rankBySeat.get(focusedSeatIdx)}
+              targetLore={match.targetLore}
+              effects={match.activeEffects.filter(
+                (eff) =>
+                  eff.sourcePlayerId === focusedPlayer.id ||
+                  (eff.targetScope === "SPECIFIC_PLAYER" &&
+                    eff.targetPlayerId === focusedPlayer.id),
+              )}
+              allowRotation={false}
+              compact
+              tableShape={tableShape}
+            />
+          </div>
+
+          {/* Other Players Quick Strip (tap to focus or use quick -1/+1) */}
+          <section aria-label={t("table3d.otherPlayers")} className="space-y-2">
+            <h2 className="px-1 text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+              {t("table3d.otherPlayers")}
+            </h2>
+            <div className="grid grid-cols-1 gap-2 xs:grid-cols-2">
+              {otherPlayers.map((p) => {
+                const seatIdx = match.players.findIndex((item) => item.id === p.id);
+                const isTurn = p.id === activePlayer.id;
+                const rank = rankBySeat.get(seatIdx);
+                return (
+                  <div
+                    key={p.id}
+                    className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 transition ${
+                      isTurn
+                        ? "border-amber-400/70 bg-amber-500/15"
+                        : "border-white/10 bg-[#0d1323]/90"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setInspectedPlayerId(p.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      {rank !== undefined && (
+                        <span
+                          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                            isTurn ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-300"
+                          }`}
+                        >
+                          {rank}º
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-bold text-slate-100">
+                            {p.name}
+                          </span>
+                          {isTurn && <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1">
+                          {p.inks.map((ink) => (
+                            <span
+                              key={ink}
+                              className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`}
+                            />
+                          ))}
+                          {(p.deckNickname || p.deckName) && (
+                            <span className="truncate text-[10px] text-amber-200/80">
+                              {p.deckNickname ?? p.deckName}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => changeLore(p.id, -1)}
+                        disabled={p.lore <= 0}
+                        aria-label={`-1 Lore ${p.name}`}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#141b2e] text-slate-200 active:scale-95 disabled:opacity-35"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <span className="lore-numeral w-9 text-center text-xl font-extrabold text-amber-100">
+                        {p.lore}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => changeLore(p.id, 1)}
+                        aria-label={`+1 Lore ${p.name}`}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/20 text-amber-100 active:scale-95"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </main>
+      ) : (
+        <main
+          className={`relative mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-2.5 sm:min-h-0 sm:p-4 ${
+            isCompact ? "pb-24" : ""
+          } ${is3d ? "tabletop-3d-stage" : ""}`}
+        >
+          <div
+            data-testid="tabletop-surface-wrapper"
+            data-3d={is3d ? "true" : "false"}
+            className={`relative flex flex-1 flex-col sm:min-h-0 ${
+              is3d
+                ? `tabletop-3d-surface p-3 sm:p-4 ${
+                    tableShape === "round" ? "tabletop-3d-round" : "rounded-[2rem]"
+                  }`
+                : ""
+            }`}
+          >
+            {/* Subtle Luminous Round Table Ring Backdrop */}
+            {!isCompact && tableShape === "round" && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 hidden h-[76%] aspect-square -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-300/22 bg-[radial-gradient(circle,rgba(229,179,75,0.08)_0%,transparent_70%)] shadow-[0_0_60px_-15px_rgba(229,179,75,0.28)] sm:block"
               />
-            );
-          })}
-        </div>
-      </main>
+            )}
+
+            <div
+              data-testid="game-arena-grid"
+              data-table-shape={tableShape}
+              className={`relative z-10 grid flex-1 gap-2.5 sm:min-h-0 sm:gap-3.5 ${getArenaGridClasses(
+                match.players.length,
+                tableShape,
+                isCompact,
+              )}`}
+            >
+              {/* Decorative Inkwell Centerpiece for 4-player Round Table on iPad/Desktop */}
+              {!isCompact && tableShape === "round" && match.players.length === 4 && (
+                <div
+                  aria-hidden="true"
+                  className="hidden lg:col-start-2 lg:row-start-2 lg:flex lg:items-center lg:justify-center"
+                >
+                  <div className="flex h-36 w-36 flex-col items-center justify-center rounded-full border border-amber-300/35 bg-[#070a14]/85 text-center shadow-[0_0_40px_-10px_rgba(229,179,75,0.4)] backdrop-blur-md">
+                    {turnDirection === "clockwise" ? (
+                      <RotateCw className="h-7 w-7 text-amber-300/80" />
+                    ) : (
+                      <RotateCcw className="h-7 w-7 text-amber-300/80" />
+                    )}
+                    <span className="mt-1.5 font-display text-xs font-bold tracking-wider text-amber-200">
+                      {t("board.round", { round: match.roundNumber })}
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      {t("board.turn", { turn: match.turnNumber })}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {match.players.map((player, idx) => {
+                const playerEffects = match.activeEffects.filter(
+                  (eff) =>
+                    eff.sourcePlayerId === player.id ||
+                    (eff.targetScope === "SPECIFIC_PLAYER" && eff.targetPlayerId === player.id),
+                );
+                const placementClasses = getSeatPlacementClasses(
+                  idx,
+                  match.players.length,
+                  tableShape,
+                  isCompact,
+                );
+                return (
+                  <PlayerPanel
+                    key={player.id}
+                    player={player}
+                    isActiveTurn={player.id === activePlayer.id}
+                    turnRank={rankBySeat.get(idx)}
+                    targetLore={match.targetLore}
+                    effects={playerEffects}
+                    allowRotation={!isCompact}
+                    compact={isCompact}
+                    is3d={is3d}
+                    tableShape={tableShape}
+                    className={placementClasses}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        </main>
+      )}
 
       {/* Compact Floating-Feel Bottom Pass Turn Bar */}
       <footer
-        className={`z-30 shrink-0 border-t border-amber-300/15 bg-[#070a14]/92 px-4 py-2.5 backdrop-blur-md ${
-          isCompact ? "fixed inset-x-0 bottom-0" : "sticky bottom-0 sm:static"
+        className={`z-30 shrink-0 border-t border-amber-300/15 bg-[#070a14]/94 px-4 py-2.5 backdrop-blur-md ${
+          isCompact || isFocus ? "fixed inset-x-0 bottom-0" : "sticky bottom-0 sm:static"
         }`}
       >
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
@@ -478,6 +679,7 @@ export function GameBoard() {
       <HistoryDrawer />
       <VictoryModal />
       <RoomShareModal />
+      <TutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
       <TableSeatingModal
         open={seatingModalOpen}
         players={match.players}

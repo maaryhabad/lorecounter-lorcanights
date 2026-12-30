@@ -147,6 +147,7 @@ export function createMatch(
     groupPlayerId: p.groupPlayerId ?? null,
     deckId: p.deckId ?? null,
     deckName: p.deckName ?? null,
+    deckNickname: p.deckNickname ?? null,
   }));
 
   const startingPlayerIndex =

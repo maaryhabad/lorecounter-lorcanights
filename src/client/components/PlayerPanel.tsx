@@ -13,6 +13,7 @@ interface PlayerPanelProps {
   effects: ActiveEffect[];
   allowRotation: boolean;
   compact?: boolean;
+  is3d?: boolean;
   tableShape?: TableShape;
   className?: string;
 }
@@ -47,6 +48,7 @@ export function PlayerPanel({
   effects,
   allowRotation,
   compact = false,
+  is3d = false,
   tableShape = "rectangular",
   className = "",
 }: PlayerPanelProps) {
@@ -102,6 +104,8 @@ export function PlayerPanel({
 
   const primaryInkHex = player.inks[0] ? INK_THEMES[player.inks[0]].hex : "#e5b34b";
   const roundedShell = tableShape === "round" && !compact ? "rounded-[2rem]" : "rounded-[1.5rem]";
+  const mat3dClasses =
+    is3d && !compact ? (isActiveTurn ? "player-mat-3d-active" : "player-mat-3d") : "";
 
   return (
     <section
@@ -110,7 +114,7 @@ export function PlayerPanel({
       style={{
         background: getPlayerPanelGradient(player.inks),
       }}
-      className={`relative flex h-full min-h-0 flex-col overflow-hidden border transition-all duration-300 ${roundedShell} ${
+      className={`relative flex h-full min-h-0 flex-col overflow-hidden border transition-all duration-300 ${roundedShell} ${mat3dClasses} ${
         isActiveTurn
           ? "active-turn-aura border-amber-300/80"
           : "border-amber-200/15 shadow-[inset_0_1px_0_rgba(248,216,124,0.12),0_12px_28px_-10px_rgba(0,0,0,0.75)]"
@@ -167,12 +171,16 @@ export function PlayerPanel({
               )}
             </div>
 
-            {/* Deck Name & Ink Gems Row */}
-            {(player.inks.length > 0 || player.deckName) && (
+            {/* Deck Name / Nickname & Ink Gems Row */}
+            {(player.inks.length > 0 || player.deckName || player.deckNickname) && (
               <div className="flex flex-wrap items-center gap-1.5 pl-1">
-                {player.deckName && (
+                {(player.deckNickname || player.deckName) && (
                   <span className="inline-flex items-center rounded-full border border-amber-300/30 bg-[#070a14]/75 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200 shadow-sm">
-                    {player.deckName}
+                    {player.deckNickname
+                      ? player.deckName
+                        ? `${player.deckNickname} • ${player.deckName}`
+                        : player.deckNickname
+                      : player.deckName}
                   </span>
                 )}
                 {player.inks.map((ink) => {

@@ -4,6 +4,7 @@ import {
   cryptoRng,
   formatRoomCode,
   generateShortCode,
+  nextSessionMatchRequestSchema,
 } from "../../domain/index.ts";
 import { rateLimit } from "../middleware/rateLimit.ts";
 
@@ -32,6 +33,33 @@ roomRoutes.post(
     return c.json(payload, 201);
   },
 );
+
+roomRoutes.post("/:code/next-match", async (c) => {
+  const code = formatRoomCode(c.req.param("code"));
+  if (!/^LORC-[A-Z0-9]{4}$/.test(code)) {
+    return c.json({ error: "Invalid room code format" }, 400);
+  }
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+
+  const parsed = nextSessionMatchRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid match configuration", details: parsed.error.flatten() }, 400);
+  }
+
+  const stub = c.env.MATCH_ROOM.getByName(code);
+  const payload = await stub.startNextMatchInSession(parsed.data.config);
+  if (!payload) {
+    return c.json({ error: "Session room not found" }, 404);
+  }
+
+  return c.json(payload, 200);
+});
 
 roomRoutes.get("/:code", async (c) => {
   const code = formatRoomCode(c.req.param("code"));

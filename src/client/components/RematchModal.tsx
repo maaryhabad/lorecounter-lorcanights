@@ -12,6 +12,7 @@ interface PlayerDeckChoice {
   name: string;
   deckId: string | null;
   deckName: string | null;
+  deckNickname: string | null;
   inks: InkColor[];
 }
 
@@ -27,6 +28,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
   const activeGroupName = useMatchStore((s) => s.activeGroupName);
   const groupPlayerDecks = useMatchStore((s) => s.groupPlayerDecks);
   const activeSessionRound = useMatchStore((s) => s.activeSessionRound);
+  const roomCode = useMatchStore((s) => s.roomCode);
   const refreshActiveGroupDecks = useMatchStore((s) => s.refreshActiveGroupDecks);
   const addPlayerDeckToActiveGroup = useMatchStore((s) => s.addPlayerDeckToActiveGroup);
   const startRematchWithDecks = useMatchStore((s) => s.startRematchWithDecks);
@@ -34,6 +36,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
   const [choices, setChoices] = useState<PlayerDeckChoice[]>([]);
   const [addingForPlayerId, setAddingForPlayerId] = useState<string | null>(null);
   const [newDeckName, setNewDeckName] = useState("");
+  const [newDeckNickname, setNewDeckNickname] = useState("");
   const [newDeckInks, setNewDeckInks] = useState<InkColor[]>(["ruby", "amethyst"]);
   const [pinInput, setPinInput] = useState("");
   const [deckError, setDeckError] = useState<string | null>(null);
@@ -49,6 +52,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
         name: p.name,
         deckId: p.deckId ?? null,
         deckName: p.deckName ?? null,
+        deckNickname: p.deckNickname ?? null,
         inks: [...p.inks],
       })),
     );
@@ -70,12 +74,13 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
       prev.map((c) => {
         if (c.playerId !== playerId) return c;
         if (!found) {
-          return { ...c, deckId: null, deckName: null };
+          return { ...c, deckId: null, deckName: null, deckNickname: null };
         }
         return {
           ...c,
           deckId: found.id,
           deckName: found.name,
+          deckNickname: found.nickname ?? null,
           inks: [...found.inks],
         };
       }),
@@ -95,7 +100,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
         } else {
           nextInks = [...c.inks, ink];
         }
-        return { ...c, deckId: null, deckName: null, inks: nextInks };
+        return { ...c, deckId: null, deckName: null, deckNickname: null, inks: nextInks };
       }),
     );
   };
@@ -124,6 +129,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
     setDeckError(null);
     const created = await addPlayerDeckToActiveGroup(groupPlayerId, {
       name: newDeckName.trim(),
+      nickname: newDeckNickname.trim() || null,
       inks: newDeckInks,
       editPin: pinInput.trim() || undefined,
     });
@@ -134,11 +140,18 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
     setChoices((prev) =>
       prev.map((c) =>
         c.playerId === playerId
-          ? { ...c, deckId: created.id, deckName: created.name, inks: [...created.inks] }
+          ? {
+              ...c,
+              deckId: created.id,
+              deckName: created.name,
+              deckNickname: created.nickname ?? null,
+              inks: [...created.inks],
+            }
           : c,
       ),
     );
     setNewDeckName("");
+    setNewDeckNickname("");
     setAddingForPlayerId(null);
   };
 
@@ -149,6 +162,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
         playerId: c.playerId,
         deckId: c.deckId,
         deckName: c.deckName,
+        deckNickname: c.deckNickname,
         inks: c.inks,
       })),
     );
@@ -199,6 +213,11 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
                 {activeGroupName}
               </span>
             )}
+            {roomCode && (
+              <span className="rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-xs font-semibold text-sky-200">
+                {roomCode} • {t("rematch.sameLinkNote")}
+              </span>
+            )}
           </div>
 
           {deckError && (
@@ -231,10 +250,12 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
                         ))}
                       </div>
                     </div>
-                    {choice.deckName && (
+                    {(choice.deckNickname || choice.deckName) && (
                       <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
                         <Layers className="h-3 w-3" />
-                        {choice.deckName}
+                        {choice.deckNickname
+                          ? `${choice.deckNickname} (${choice.deckName})`
+                          : choice.deckName}
                       </span>
                     )}
                   </div>
@@ -259,7 +280,8 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
                         <option value="">{t("decks.customInks")}</option>
                         {savedDecks.map((d) => (
                           <option key={d.id} value={d.id}>
-                            {d.name} ({d.inks.map((i) => t(`inks.${i}`)).join(" / ")})
+                            {d.nickname ? `${d.nickname} — ${d.name}` : d.name} (
+                            {d.inks.map((i) => t(`inks.${i}`)).join(" / ")})
                           </option>
                         ))}
                       </select>
@@ -268,6 +290,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
                         onClick={() => {
                           setAddingForPlayerId(isAdding ? null : choice.playerId);
                           setNewDeckName("");
+                          setNewDeckNickname("");
                           setNewDeckInks(
                             choice.inks.length > 0 ? choice.inks : ["ruby", "amethyst"],
                           );
@@ -293,7 +316,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
                       }
                       className="space-y-2 rounded-xl border border-amber-400/30 bg-[#141926] p-3"
                     >
-                      <div className="flex gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <input
                           type="text"
                           required
@@ -302,32 +325,45 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
                           onChange={(e) => setNewDeckName(e.target.value)}
                           placeholder={t("decks.deckNamePlaceholder")}
                           aria-label={t("decks.deckNamePlaceholder")}
-                          className="min-h-10 flex-1 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 text-xs text-slate-100"
+                          className="min-h-10 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 text-xs text-slate-100"
                         />
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={newDeckNickname}
+                          onChange={(e) => setNewDeckNickname(e.target.value)}
+                          placeholder={t("decks.deckNicknamePlaceholder")}
+                          aria-label={t("decks.deckNicknamePlaceholder")}
+                          className="min-h-10 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 text-xs text-slate-100"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap gap-1">
+                          {ALL_INKS.map((ink) => (
+                            <button
+                              key={ink}
+                              type="button"
+                              aria-pressed={newDeckInks.includes(ink)}
+                              onClick={() => handleToggleNewDeckInk(ink)}
+                              className={`inline-flex min-h-8 items-center gap-1 rounded-md border px-2 text-[11px] ${
+                                newDeckInks.includes(ink)
+                                  ? INK_THEMES[ink].badgeClass
+                                  : "border-white/10 bg-[#0b0f17] text-slate-400"
+                              }`}
+                            >
+                              <span
+                                className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`}
+                              />
+                              {t(`inks.${ink}`)}
+                            </button>
+                          ))}
+                        </div>
                         <button
                           type="submit"
-                          className="min-h-10 rounded-lg bg-amber-500 px-3 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                          className="min-h-9 rounded-lg bg-amber-500 px-3 text-xs font-bold text-slate-950 hover:bg-amber-400"
                         >
                           {t("decks.saveDeck")}
                         </button>
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {ALL_INKS.map((ink) => (
-                          <button
-                            key={ink}
-                            type="button"
-                            aria-pressed={newDeckInks.includes(ink)}
-                            onClick={() => handleToggleNewDeckInk(ink)}
-                            className={`inline-flex min-h-8 items-center gap-1 rounded-md border px-2 text-[11px] ${
-                              newDeckInks.includes(ink)
-                                ? INK_THEMES[ink].badgeClass
-                                : "border-white/10 bg-[#0b0f17] text-slate-400"
-                            }`}
-                          >
-                            <span className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`} />
-                            {t(`inks.${ink}`)}
-                          </button>
-                        ))}
                       </div>
                       <input
                         type="password"
@@ -380,7 +416,9 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
             className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
           >
             <Play className="h-4 w-4 fill-current" />
-            {launching ? t("rematch.savingPrev") : t("rematch.startNextRound")}
+            {launching
+              ? t("rematch.savingPrev")
+              : t("rematch.startNextRound", { round: nextRoundNumber })}
           </button>
         </div>
       </div>

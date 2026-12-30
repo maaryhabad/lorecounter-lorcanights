@@ -53,7 +53,7 @@ import {
   saveOrQueueGroupMatch,
 } from "../storage/syncQueue.ts";
 
-export type BoardLayoutMode = "tabletop" | "compact";
+export type BoardLayoutMode = "tabletop3d" | "focus" | "tabletop" | "compact";
 
 export interface GroupDraftPlayer {
   groupPlayerId: string;
@@ -61,6 +61,7 @@ export interface GroupDraftPlayer {
   inks: InkColor[];
   deckId?: string | null;
   deckName?: string | null;
+  deckNickname?: string | null;
   decks?: PlayerDeck[];
 }
 
@@ -82,12 +83,13 @@ interface MatchStoreState {
   effectPickerPlayerId: string | null;
   historyOpen: boolean;
 
-  // Phase 2: Real-time Room (Durable Objects)
+  // Phase 2 & 5: Real-time Session Room (Durable Objects — 1 QR per session)
   roomCode: string | null;
   roomStatus: RoomConnectionStatus;
   connectedPeers: number;
   roomShareOpen: boolean;
   roomError: string | null;
+  sessionSeatingConfigured: boolean;
 
   // Phase 2 & 4: Recurring Groups, Player Decks, Multi-Round Sessions & Sync Queue
   activeGroupId: string | null;
@@ -154,13 +156,20 @@ interface MatchStoreState {
   refreshActiveGroupDecks: () => Promise<void>;
   addPlayerDeckToActiveGroup: (
     groupPlayerId: string,
-    input: { name: string; inks: InkColor[]; isDefault?: boolean; editPin?: string },
+    input: {
+      name: string;
+      nickname?: string | null;
+      inks: InkColor[];
+      isDefault?: boolean;
+      editPin?: string;
+    },
   ) => Promise<PlayerDeck | null>;
   startRematchWithDecks: (
     selections: Array<{
       playerId: string;
       deckId: string | null;
       deckName: string | null;
+      deckNickname?: string | null;
       inks: InkColor[];
     }>,
     options?: { startingPlayerIndex?: number },
@@ -176,10 +185,11 @@ function persistMatch(match: MatchState | null): void {
 function updateRoomUrlParam(roomCode: string | null): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
+  url.searchParams.delete("room");
   if (roomCode) {
-    url.searchParams.set("room", roomCode);
+    url.searchParams.set("session", roomCode);
   } else {
-    url.searchParams.delete("room");
+    url.searchParams.delete("session");
   }
   window.history.replaceState({}, "", url.toString());
 }
@@ -193,11 +203,19 @@ function getRoomClient(): RoomWebSocketClient {
         if (payload.eventCue) {
           soundEngine.play(payload.eventCue);
         }
+        const prevMatchId = useMatchStore.getState().match?.id;
+        const isNewMatchInSession = prevMatchId && prevMatchId !== payload.state.id;
         useMatchStore.setState({
           match: payload.state,
           roomCode: payload.roomCode,
           connectedPeers: payload.connectedCount,
           activeGroupId: payload.groupId ?? useMatchStore.getState().activeGroupId,
+          activeSessionRound:
+            payload.matchNumber ??
+            payload.state.sessionRoundNumber ??
+            useMatchStore.getState().activeSessionRound,
+          sessionSeatingConfigured: payload.sessionSeating?.configured ?? true,
+          lastSaveResult: isNewMatchInSession ? "idle" : useMatchStore.getState().lastSaveResult,
           roomError: null,
         });
       },
@@ -221,7 +239,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   catalogReady: false,
   soundMuted: false,
   soundVolume: 0.7,
-  layoutMode: "tabletop",
+  layoutMode: "tabletop3d",
   seatingModalOpen: false,
   effectPickerPlayerId: null,
   historyOpen: false,
@@ -231,6 +249,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   connectedPeers: 0,
   roomShareOpen: false,
   roomError: null,
+  sessionSeatingConfigured: false,
 
   activeGroupId: null,
   activeGroupName: null,
@@ -247,10 +266,9 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   hydrate: async () => {
     if (hasHydrated) return;
     hasHydrated = true;
-    const initialRoomFromUrl =
-      typeof window !== "undefined"
-        ? new URLSearchParams(window.location.search).get("room")
-        : null;
+    const params =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const initialRoomFromUrl = params?.get("session") ?? params?.get("room") ?? null;
 
     const [cachedCatalog, saved, pendingCount] = await Promise.all([
       loadCachedCatalog(),
@@ -305,13 +323,11 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       connectedPeers: 0,
       roomShareOpen: false,
       roomError: null,
+      sessionSeatingConfigured: true,
       effectPickerPlayerId: null,
       historyOpen: false,
       lastSaveResult: "idle",
-      layoutMode:
-        match.players.length === 5 && typeof window !== "undefined" && window.innerWidth < 640
-          ? "compact"
-          : "tabletop",
+      layoutMode: typeof window !== "undefined" && window.innerWidth < 640 ? "focus" : "tabletop3d",
     });
   },
 
@@ -335,16 +351,20 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
         roomCode: string;
         state: MatchState;
         connectedCount: number;
+        matchNumber?: number;
       };
       updateRoomUrlParam(payload.roomCode);
       set({
         match: payload.state,
         roomCode: payload.roomCode,
         connectedPeers: Math.max(1, payload.connectedCount),
+        activeSessionRound: payload.matchNumber ?? 1,
+        sessionSeatingConfigured: true,
         roomShareOpen: true,
         roomError: null,
         lastSaveResult: "idle",
-        layoutMode: "compact",
+        layoutMode:
+          typeof window !== "undefined" && window.innerWidth < 640 ? "focus" : "tabletop3d",
       });
       getRoomClient().connect(payload.roomCode);
       return true;
@@ -369,6 +389,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
         groupId: string | null;
         state: MatchState;
         connectedCount: number;
+        matchNumber?: number;
       };
       updateRoomUrlParam(payload.roomCode);
       set({
@@ -376,10 +397,13 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
         roomCode: payload.roomCode,
         activeGroupId: payload.groupId ?? get().activeGroupId,
         connectedPeers: Math.max(1, payload.connectedCount),
+        activeSessionRound: payload.matchNumber ?? payload.state.sessionRoundNumber ?? 1,
+        sessionSeatingConfigured: true,
         roomShareOpen: false,
         roomError: null,
         lastSaveResult: "idle",
-        layoutMode: "compact",
+        layoutMode:
+          typeof window !== "undefined" && window.innerWidth < 640 ? "focus" : "tabletop3d",
       });
       getRoomClient().connect(payload.roomCode);
       return true;
@@ -393,7 +417,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     soundEngine.unlock();
     const saved = get().savedMatch;
     if (!saved) return;
-    set({ match: saved, savedMatch: null });
+    set({ match: saved, savedMatch: null, sessionSeatingConfigured: true });
   },
 
   exitToSetup: () => {
@@ -407,6 +431,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       roomStatus: "disconnected",
       connectedPeers: 0,
       roomShareOpen: false,
+      sessionSeatingConfigured: false,
       effectPickerPlayerId: null,
       historyOpen: false,
       lastSaveResult: "idle",
@@ -569,8 +594,11 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   },
 
   finishAndExit: () => {
-    const { match: current, roomCode } = get();
+    const { match: current, roomCode, activeGroupId, lastSaveResult } = get();
     if (current) {
+      if (activeGroupId && lastSaveResult === "idle" && current.status !== "active") {
+        void get().saveMatchToActiveGroup();
+      }
       if (roomCode) {
         getRoomClient().send({ type: "FINISH_MATCH" });
       } else {
@@ -616,6 +644,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
         inks: p.inks,
         deckId: p.deckId ?? null,
         deckName: p.deckName ?? null,
+        deckNickname: p.deckNickname ?? null,
         finalLore: p.lore,
         seatOrder: p.seatOrder,
         isWinner: p.id === resolvedWinnerId,
@@ -860,6 +889,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
           headers,
           body: JSON.stringify({
             name: input.name.trim(),
+            nickname: input.nickname?.trim() || null,
             inks: input.inks,
             isDefault: Boolean(input.isDefault),
           }),
@@ -929,6 +959,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     const selectionMap = new Map(selections.map((s) => [s.playerId, s]));
     const nextRoundNumber = currentRound + 1;
 
+    // Session seating (tableShape, turnDirection, rotations) is preserved once per session!
     const nextConfig: MatchConfig = {
       mode: roomCode ? "multi_device" : "single_device",
       targetLore: prevMatch.targetLore,
@@ -954,14 +985,48 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
             p.groupPlayerId ?? get().groupPlayerMap[p.name.trim().toLowerCase()] ?? null,
           deckId: chosen ? chosen.deckId : (p.deckId ?? null),
           deckName: chosen ? chosen.deckName : (p.deckName ?? null),
+          deckNickname: chosen ? (chosen.deckNickname ?? null) : (p.deckNickname ?? null),
         };
       }),
     };
 
-    set({ activeSessionId: sessionId ?? null, activeSessionRound: nextRoundNumber });
+    set({
+      activeSessionId: sessionId ?? null,
+      activeSessionRound: nextRoundNumber,
+      lastSaveResult: "idle",
+      sessionSeatingConfigured: true,
+    });
 
     if (roomCode) {
-      await get().createOnlineRoom(nextConfig);
+      // Reuse the EXACT SAME session roomCode & QR link!
+      const sentViaWs = getRoomClient().send({
+        type: "START_NEXT_MATCH",
+        config: nextConfig,
+      });
+      if (!sentViaWs) {
+        try {
+          const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}/next-match`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ config: nextConfig }),
+          });
+          if (res.ok) {
+            const payload = (await res.json()) as {
+              roomCode: string;
+              state: MatchState;
+              connectedCount: number;
+              matchNumber?: number;
+            };
+            set({
+              match: payload.state,
+              connectedPeers: Math.max(1, payload.connectedCount),
+              activeSessionRound: payload.matchNumber ?? nextRoundNumber,
+            });
+          }
+        } catch {
+          set({ roomError: "Failed to start next match in session" });
+        }
+      }
     } else {
       get().startNewMatch(nextConfig);
     }

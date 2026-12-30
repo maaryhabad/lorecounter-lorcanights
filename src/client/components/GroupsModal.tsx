@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BookUser,
   Check,
   History,
   KeyRound,
@@ -22,8 +23,9 @@ import {
   type StatsTableSizeFilter,
   type StoredMatchRecord,
 } from "../../domain/index.ts";
-import type { InkColor, PlayerDeck } from "../../domain/types.ts";
+import type { Contact, InkColor, PlayerDeck } from "../../domain/types.ts";
 import { loadSavedGroupCodes, rememberGroupCode } from "../storage/syncQueue.ts";
+import { useAuthStore } from "../store/authStore.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
 
@@ -41,6 +43,8 @@ interface GroupPlayerDto {
   displayName: string;
   defaultInks: InkColor[];
   avatarColor: string;
+  contactId?: string | null;
+  email?: string | null;
   decks?: PlayerDeck[];
 }
 
@@ -55,6 +59,7 @@ export function GroupsModal() {
   const open = useMatchStore((s) => s.groupsModalOpen);
   const setGroupsModalOpen = useMatchStore((s) => s.setGroupsModalOpen);
   const applyGroupDraft = useMatchStore((s) => s.applyGroupDraft);
+  const contacts = useAuthStore((s) => s.contacts);
 
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<GroupDetailResponse | null>(null);
@@ -73,6 +78,7 @@ export function GroupsModal() {
   const [selectedDeckByPlayer, setSelectedDeckByPlayer] = useState<Record<string, string>>({});
   const [addingDeckForPlayerId, setAddingDeckForPlayerId] = useState<string | null>(null);
   const [newDeckName, setNewDeckName] = useState("");
+  const [newDeckNickname, setNewDeckNickname] = useState("");
   const [newDeckInks, setNewDeckInks] = useState<InkColor[]>(["ruby", "amethyst"]);
   const [periodFilter, setPeriodFilter] = useState<StatsPeriodFilter>("all");
   const [tableFilter, setTableFilter] = useState<StatsTableSizeFilter>("all");
@@ -259,6 +265,38 @@ export function GroupsModal() {
     });
   };
 
+  const handleImportContact = async (contact: Contact) => {
+    if (!selectedGroup) return;
+    setErrorMsg(null);
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
+
+    const res = await fetch(`/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        displayName: contact.displayName,
+        defaultInks: contact.defaultInks,
+        avatarColor: contact.avatarColor,
+        contactId: contact.id,
+        email: contact.email,
+        decks: contact.decks.map((d) => ({
+          name: d.name,
+          nickname: d.nickname,
+          inks: d.inks,
+          isDefault: d.isDefault,
+        })),
+      }),
+    });
+    if (res.status === 403) {
+      setErrorMsg(t("groups.pinError"));
+      return;
+    }
+    if (res.ok) {
+      await fetchGroupDetail(selectedGroup.group.id);
+    }
+  };
+
   const handleAddDeck = async (e: React.FormEvent, playerId: string) => {
     e.preventDefault();
     if (!selectedGroup || !newDeckName.trim() || newDeckInks.length === 0) return;
@@ -273,6 +311,7 @@ export function GroupsModal() {
         headers,
         body: JSON.stringify({
           name: newDeckName.trim(),
+          nickname: newDeckNickname.trim() || null,
           inks: newDeckInks,
           isDefault: false,
         }),
@@ -288,6 +327,7 @@ export function GroupsModal() {
         setSelectedDeckByPlayer((prev) => ({ ...prev, [playerId]: data.deck?.id ?? "" }));
       }
       setNewDeckName("");
+      setNewDeckNickname("");
       setAddingDeckForPlayerId(null);
       await fetchGroupDetail(selectedGroup.group.id);
     }
@@ -353,6 +393,7 @@ export function GroupsModal() {
           inks: chosenDeck ? chosenDeck.inks : p.defaultInks,
           deckId: chosenDeck ? chosenDeck.id : null,
           deckName: chosenDeck ? chosenDeck.name : null,
+          deckNickname: chosenDeck ? (chosenDeck.nickname ?? null) : null,
           decks: p.decks ?? [],
         };
       }),
@@ -643,7 +684,11 @@ export function GroupsModal() {
                                     className="inline-flex items-center gap-1.5 font-medium"
                                   >
                                     <Layers className="h-3 w-3 text-amber-300" />
-                                    <span>{deck.name}</span>
+                                    <span>
+                                      {deck.nickname
+                                        ? `${deck.nickname} (${deck.name})`
+                                        : deck.name}
+                                    </span>
                                     <span className="flex gap-0.5">
                                       {deck.inks.map((ink) => (
                                         <span
@@ -690,7 +735,7 @@ export function GroupsModal() {
                             onSubmit={(e) => void handleAddDeck(e, p.id)}
                             className="ml-8 space-y-2 rounded-xl border border-amber-400/30 bg-[#141926] p-2.5"
                           >
-                            <div className="flex gap-2">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                               <input
                                 type="text"
                                 required
@@ -699,34 +744,45 @@ export function GroupsModal() {
                                 onChange={(e) => setNewDeckName(e.target.value)}
                                 placeholder={t("decks.deckNamePlaceholder")}
                                 aria-label={t("decks.deckNamePlaceholder")}
-                                className="min-h-10 flex-1 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 text-xs text-slate-100"
+                                className="min-h-10 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 text-xs text-slate-100"
                               />
+                              <input
+                                type="text"
+                                maxLength={60}
+                                value={newDeckNickname}
+                                onChange={(e) => setNewDeckNickname(e.target.value)}
+                                placeholder={t("decks.deckNicknamePlaceholder")}
+                                aria-label={t("decks.deckNicknamePlaceholder")}
+                                className="min-h-10 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 text-xs text-slate-100"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap gap-1">
+                                {ALL_INKS.map((ink) => (
+                                  <button
+                                    key={ink}
+                                    type="button"
+                                    aria-pressed={newDeckInks.includes(ink)}
+                                    onClick={() => toggleNewDeckInk(ink)}
+                                    className={`inline-flex min-h-8 items-center gap-1 rounded-md border px-2 text-[11px] ${
+                                      newDeckInks.includes(ink)
+                                        ? INK_THEMES[ink].badgeClass
+                                        : "border-white/10 bg-[#0b0f17] text-slate-400"
+                                    }`}
+                                  >
+                                    <span
+                                      className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`}
+                                    />
+                                    {t(`inks.${ink}`)}
+                                  </button>
+                                ))}
+                              </div>
                               <button
                                 type="submit"
-                                className="min-h-10 rounded-lg bg-amber-500 px-3 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                                className="min-h-9 rounded-lg bg-amber-500 px-3 text-xs font-bold text-slate-950 hover:bg-amber-400"
                               >
                                 {t("decks.saveDeck")}
                               </button>
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {ALL_INKS.map((ink) => (
-                                <button
-                                  key={ink}
-                                  type="button"
-                                  aria-pressed={newDeckInks.includes(ink)}
-                                  onClick={() => toggleNewDeckInk(ink)}
-                                  className={`inline-flex min-h-8 items-center gap-1 rounded-md border px-2 text-[11px] ${
-                                    newDeckInks.includes(ink)
-                                      ? INK_THEMES[ink].badgeClass
-                                      : "border-white/10 bg-[#0b0f17] text-slate-400"
-                                  }`}
-                                >
-                                  <span
-                                    className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`}
-                                  />
-                                  {t(`inks.${ink}`)}
-                                </button>
-                              ))}
                             </div>
                           </form>
                         )}
@@ -743,6 +799,44 @@ export function GroupsModal() {
                   >
                     {t("groups.loadIntoMatch", { count: selectedPlayerIds.length })}
                   </button>
+                )}
+
+                {/* Import from Contacts (with their Decks & Nicknames) */}
+                {contacts.length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-3.5">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                      <BookUser className="h-3.5 w-3.5" />
+                      {t("contacts.addToGroup")}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {contacts
+                        .filter(
+                          (ct) =>
+                            !selectedGroup.group.players.some(
+                              (gp) =>
+                                gp.contactId === ct.id ||
+                                gp.displayName.trim().toLowerCase() ===
+                                  ct.displayName.trim().toLowerCase(),
+                            ),
+                        )
+                        .map((ct) => (
+                          <button
+                            key={ct.id}
+                            type="button"
+                            onClick={() => void handleImportContact(ct)}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-400/35 bg-[#0b0f17] px-2.5 text-xs font-medium text-amber-100 hover:bg-amber-500/20"
+                          >
+                            <Plus className="h-3 w-3 text-amber-300" />
+                            <span>{ct.displayName}</span>
+                            {ct.decks.length > 0 && (
+                              <span className="text-[10px] text-slate-400">
+                                ({ct.decks.length})
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
                 )}
 
                 {/* Add Recurring Player */}
@@ -921,7 +1015,11 @@ export function GroupsModal() {
                           className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b0f17] px-3.5 py-2.5 text-xs"
                         >
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-slate-100">{entry.deckName}</span>
+                            <span className="font-semibold text-slate-100">
+                              {entry.deckNickname
+                                ? `${entry.deckNickname} (${entry.deckName})`
+                                : entry.deckName}
+                            </span>
                             <div className="flex gap-1">
                               {entry.inks.map((ink) => (
                                 <span
