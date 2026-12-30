@@ -140,7 +140,7 @@ authRoutes.post(
       c.env.APP_ENV !== "production" ||
       isLocalOrTestRequest(c.req.url);
 
-    if (!delivery.delivered && delivery.provider === "resend") {
+    if (!delivery.delivered && delivery.provider !== "dev_fallback") {
       return c.json({ error: delivery.error ?? "Failed to send verification email" }, 502);
     }
 
