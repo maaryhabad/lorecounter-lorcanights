@@ -134,7 +134,7 @@ authRoutes.post(
       ).bind(otpId, email, codeHash, expiresAt, nowIso),
     ]);
 
-    const delivery = await sendOtpEmail(c.env, email, code);
+    const delivery = await sendOtpEmail(c.env, email, code, otpId);
     const allowDevCode =
       c.env.ALLOW_DEV_OTP === "true" ||
       c.env.APP_ENV !== "production" ||
