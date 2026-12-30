@@ -44,7 +44,6 @@
     "binding": "AI"
   },
   "vars": {
-    "APP_ENV": "production",
-    "ALLOW_DEV_OTP": "true"
+    "APP_ENV": "production"
   }
 }

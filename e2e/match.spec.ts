@@ -31,6 +31,11 @@ test.describe("Lorcanights Lore Counter — Phase 1 E2E", () => {
     // Launch match
     await page.locator("#start-match-btn").click();
 
+    // On mobile viewports the board defaults to Active-Turn Focus mode; cycle to show all 5 panels
+    if (await page.getByTestId("mobile-focus-arena").isVisible()) {
+      await page.getByTestId("layout-mode-btn").click();
+    }
+
     // All 5 panels should be visible
     for (let i = 1; i <= 5; i++) {
       await expect(page.getByTestId(`player-panel-${i}`)).toBeVisible();

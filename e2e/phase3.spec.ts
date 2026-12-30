@@ -25,6 +25,11 @@ test.describe("Lorcanights Phase 3 — Camera OCR Card Scanner & 100% Offline Mo
     await page.goto("/");
     await page.locator("#start-match-btn").click();
 
+    // In mobile focus mode, tap Jogador 2 from the quick strip to inspect and attach an effect
+    if (await page.getByTestId("mobile-focus-arena").isVisible()) {
+      await page.getByRole("button", { name: /Jogador 2/i }).click();
+    }
+
     // Open Effect Picker for Player 2 and switch to "Escanear Carta" tab
     const panel2 = page.getByTestId("player-panel-2");
     await panel2.getByRole("button", { name: /Efeito/i }).click();
@@ -69,6 +74,9 @@ test.describe("Lorcanights Phase 3 — Camera OCR Card Scanner & 100% Offline Mo
       await panel1.getByRole("button", { name: /\+5 Lore/i }).click();
       await expect(page.getByTestId("lore-value-1")).toHaveText("5");
 
+      if (await page.getByTestId("mobile-focus-arena").isVisible()) {
+        await page.getByRole("button", { name: /Jogador 2/i }).click();
+      }
       const panel2 = page.getByTestId("player-panel-2");
       await panel2.getByRole("button", { name: /Efeito/i }).click();
       await page.getByRole("searchbox").fill("Mansao Patinhas");

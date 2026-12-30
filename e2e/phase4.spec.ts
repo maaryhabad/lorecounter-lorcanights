@@ -108,9 +108,9 @@ test.describe("Phase 4 E2E — Table Seating, Player Decks, Post-Match Rematch &
     }
     await expect(page.getByRole("heading", { name: /Vitória!/i })).toBeVisible();
 
-    // Click Rematch / Next Round -> switch Clara's deck to Bounce Control -> Start Round 2
+    // Click Rematch / Next Match in Session -> switch Clara's deck to Bounce Control -> Start Match #2
     await page.locator("#rematch-same-group-btn").click();
-    await expect(page.getByRole("heading", { name: /Próxima Rodada/i })).toBeVisible();
+    await expect(page.locator("#rematch-modal-title")).toBeVisible();
 
     const claraDeckSelect = page.getByLabel(/Decks — Clara/i);
     const options = await claraDeckSelect.locator("option").allTextContents();
