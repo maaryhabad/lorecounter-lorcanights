@@ -17,6 +17,9 @@ const ContactsModal = lazy(() =>
 const SettingsModal = lazy(() =>
   import("./components/SettingsModal.tsx").then((m) => ({ default: m.SettingsModal })),
 );
+const MyDecksModal = lazy(() =>
+  import("./components/MyDecksModal.tsx").then((m) => ({ default: m.MyDecksModal })),
+);
 
 export function App() {
   const match = useMatchStore((s) => s.match);
@@ -25,6 +28,7 @@ export function App() {
   const authModalOpen = useAuthStore((s) => s.authModalOpen);
   const contactsModalOpen = useAuthStore((s) => s.contactsModalOpen);
   const settingsModalOpen = useAuthStore((s) => s.settingsModalOpen);
+  const myDecksModalOpen = useAuthStore((s) => s.myDecksModalOpen);
   const fetchMe = useAuthStore((s) => s.fetchMe);
   const setPendingQrContact = useAuthStore((s) => s.setPendingQrContact);
   const setContactsModalOpen = useAuthStore((s) => s.setContactsModalOpen);
@@ -68,6 +72,11 @@ export function App() {
       {settingsModalOpen && (
         <Suspense fallback={null}>
           <SettingsModal />
+        </Suspense>
+      )}
+      {myDecksModalOpen && (
+        <Suspense fallback={null}>
+          <MyDecksModal />
         </Suspense>
       )}
     </>

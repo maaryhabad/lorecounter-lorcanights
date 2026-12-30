@@ -246,4 +246,77 @@ describe("Phase 5 Workers Integration — Email OTP, Contacts + Deck Nicknames, 
     expect(room2.state.players[0]?.rotation).toBe(180);
     expect(room2.state.players[0]?.deckNickname).toBe("Bugigangas");
   });
+
+  it("supports personal user decks with nicknames via /api/auth/me/decks CRUD", async () => {
+    // 1. Authenticate user via OTP
+    const reqRes = await SELF.fetch("http://example.com/api/auth/request-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "decks-owner@lorcanights.test" }),
+    });
+    expect(reqRes.status).toBe(200);
+    const { devCode } = (await reqRes.json()) as { devCode: string };
+
+    const verRes = await SELF.fetch("http://example.com/api/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "decks-owner@lorcanights.test",
+        code: devCode,
+        displayName: "Mary Decks",
+      }),
+    });
+    expect(verRes.status).toBe(200);
+    const { sessionToken } = (await verRes.json()) as { sessionToken: string };
+    const authHeaders = {
+      "Content-Type": "application/json",
+      "X-Session-Token": sessionToken,
+    };
+
+    // 2. Create personal deck with nickname
+    const createRes = await SELF.fetch("http://example.com/api/auth/me/decks", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: "Amber/Steel Songs",
+        nickname: "Princesas Cantoras",
+        inks: ["amber", "steel"],
+        isDefault: true,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      deck: { id: string; name: string; nickname: string | null; isDefault: boolean };
+    };
+    expect(created.deck.nickname).toBe("Princesas Cantoras");
+    expect(created.deck.isDefault).toBe(true);
+
+    // 3. List personal decks
+    const listRes = await SELF.fetch("http://example.com/api/auth/me/decks", {
+      headers: { "X-Session-Token": sessionToken },
+    });
+    expect(listRes.status).toBe(200);
+    const listed = (await listRes.json()) as {
+      decks: Array<{ id: string; nickname: string | null }>;
+    };
+    expect(listed.decks.length).toBe(1);
+    expect(listed.decks[0]?.nickname).toBe("Princesas Cantoras");
+
+    // 4. Update nickname
+    const patchRes = await SELF.fetch(`http://example.com/api/auth/me/decks/${created.deck.id}`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ nickname: "Ariel Turbo" }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as { deck: { nickname: string | null } };
+    expect(patched.deck.nickname).toBe("Ariel Turbo");
+
+    // 5. Delete personal deck
+    const delRes = await SELF.fetch(`http://example.com/api/auth/me/decks/${created.deck.id}`, {
+      method: "DELETE",
+      headers: { "X-Session-Token": sessionToken },
+    });
+    expect(delRes.status).toBe(200);
+  });
 });

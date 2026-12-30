@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import type { ContactQrPayload } from "../../domain/contactQr.ts";
-import type { AuthUser, Contact, ContactDeck, InkColor } from "../../domain/types.ts";
+import type { AuthUser, Contact, ContactDeck, InkColor, UserDeck } from "../../domain/types.ts";
 
 const AUTH_USER_CACHE_KEY = "lorcanights_auth_user_v1";
 const AUTH_TOKEN_CACHE_KEY = "lorcanights_auth_token_v1";
 const CONTACTS_CACHE_KEY = "lorcanights_contacts_v1";
+const MY_DECKS_CACHE_KEY = "lorcanights_my_decks_v1";
 
 function loadCachedUser(): AuthUser | null {
   if (typeof window === "undefined") return null;
@@ -74,6 +75,27 @@ function saveCachedContacts(contacts: Contact[]): void {
   }
 }
 
+function loadCachedMyDecks(): UserDeck[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(MY_DECKS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as UserDeck[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedMyDecks(decks: UserDeck[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(MY_DECKS_CACHE_KEY, JSON.stringify(decks));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function getAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = getCachedSessionToken();
   return token ? { ...extra, "X-Session-Token": token } : extra;
@@ -88,6 +110,9 @@ interface AuthStoreState {
   contactsLoading: boolean;
   contactsModalOpen: boolean;
   pendingQrContact: ContactQrPayload | null;
+  myDecks: UserDeck[];
+  myDecksLoading: boolean;
+  myDecksModalOpen: boolean;
 
   fetchMe: () => Promise<void>;
   requestOtp: (email: string) => Promise<{
@@ -103,6 +128,19 @@ interface AuthStoreState {
   ) => Promise<{ ok: boolean; error?: string }>;
   updateDisplayName: (displayName: string) => Promise<boolean>;
   logout: () => Promise<void>;
+
+  fetchMyDecks: () => Promise<void>;
+  addMyDeck: (input: {
+    name: string;
+    nickname?: string | null;
+    inks: InkColor[];
+    isDefault?: boolean;
+  }) => Promise<UserDeck | null>;
+  updateMyDeck: (
+    deckId: string,
+    input: { name?: string; nickname?: string | null; inks?: InkColor[]; isDefault?: boolean },
+  ) => Promise<UserDeck | null>;
+  deleteMyDeck: (deckId: string) => Promise<boolean>;
 
   fetchContacts: () => Promise<void>;
   createContact: (input: {
@@ -127,6 +165,7 @@ interface AuthStoreState {
   setAuthModalOpen: (open: boolean) => void;
   setSettingsModalOpen: (open: boolean) => void;
   setContactsModalOpen: (open: boolean) => void;
+  setMyDecksModalOpen: (open: boolean) => void;
   setPendingQrContact: (payload: ContactQrPayload | null) => void;
 }
 
@@ -139,6 +178,9 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
   contactsLoading: false,
   contactsModalOpen: false,
   pendingQrContact: null,
+  myDecks: loadCachedMyDecks(),
+  myDecksLoading: false,
+  myDecksModalOpen: false,
 
   fetchMe: async () => {
     set({ authLoading: true });
@@ -156,15 +198,17 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
         saveCachedUser(data.user);
         set({ user: data.user, authLoading: false });
         void get().fetchContacts();
+        void get().fetchMyDecks();
       } else {
         // Server explicitly confirmed no active session
         saveCachedUser(null);
         saveCachedSessionToken(null);
         saveCachedContacts([]);
-        set({ user: null, contacts: [], authLoading: false });
+        saveCachedMyDecks([]);
+        set({ user: null, contacts: [], myDecks: [], authLoading: false });
       }
     } catch {
-      // Offline: keep cached user & contacts in browser storage
+      // Offline: keep cached user, contacts & decks in browser storage
       set({ authLoading: false });
     }
   },
@@ -222,6 +266,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       }
       set({ user: data.user });
       void get().fetchContacts();
+      void get().fetchMyDecks();
       return { ok: true };
     } catch {
       return { ok: false, error: "Network error" };
@@ -262,7 +307,102 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     saveCachedUser(null);
     saveCachedSessionToken(null);
     saveCachedContacts([]);
-    set({ user: null, contacts: [] });
+    saveCachedMyDecks([]);
+    set({ user: null, contacts: [], myDecks: [] });
+  },
+
+  fetchMyDecks: async () => {
+    if (!get().user) {
+      set({ myDecks: [] });
+      return;
+    }
+    set({ myDecksLoading: true });
+    try {
+      const res = await fetch("/api/auth/me/decks", {
+        credentials: "same-origin",
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) {
+        set({ myDecksLoading: false });
+        return;
+      }
+      const data = (await res.json()) as { decks?: UserDeck[] };
+      const list = data.decks ?? [];
+      saveCachedMyDecks(list);
+      set({ myDecks: list, myDecksLoading: false });
+    } catch {
+      set({ myDecksLoading: false });
+    }
+  },
+
+  addMyDeck: async (input) => {
+    try {
+      const res = await fetch("/api/auth/me/decks", {
+        method: "POST",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          name: input.name.trim(),
+          nickname: input.nickname?.trim() || null,
+          inks: input.inks,
+          isDefault: Boolean(input.isDefault),
+        }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { deck?: UserDeck };
+      if (!data.deck) return null;
+      const created = data.deck;
+      const prev = created.isDefault
+        ? get().myDecks.map((d) => ({ ...d, isDefault: false }))
+        : get().myDecks;
+      const nextDecks = created.isDefault ? [created, ...prev] : [...prev, created];
+      saveCachedMyDecks(nextDecks);
+      set({ myDecks: nextDecks });
+      return created;
+    } catch {
+      return null;
+    }
+  },
+
+  updateMyDeck: async (deckId, input) => {
+    try {
+      const res = await fetch(`/api/auth/me/decks/${encodeURIComponent(deckId)}`, {
+        method: "PATCH",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        credentials: "same-origin",
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { deck?: UserDeck };
+      if (!data.deck) return null;
+      const updated = data.deck;
+      const nextDecks = get().myDecks.map((d) => {
+        if (d.id === deckId) return updated;
+        return updated.isDefault ? { ...d, isDefault: false } : d;
+      });
+      saveCachedMyDecks(nextDecks);
+      set({ myDecks: nextDecks });
+      return updated;
+    } catch {
+      return null;
+    }
+  },
+
+  deleteMyDeck: async (deckId) => {
+    try {
+      const res = await fetch(`/api/auth/me/decks/${encodeURIComponent(deckId)}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+        credentials: "same-origin",
+      });
+      if (!res.ok) return false;
+      const nextDecks = get().myDecks.filter((d) => d.id !== deckId);
+      saveCachedMyDecks(nextDecks);
+      set({ myDecks: nextDecks });
+      return true;
+    } catch {
+      return false;
+    }
   },
 
   fetchContacts: async () => {
@@ -448,5 +588,6 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
   setAuthModalOpen: (authModalOpen) => set({ authModalOpen }),
   setSettingsModalOpen: (settingsModalOpen) => set({ settingsModalOpen }),
   setContactsModalOpen: (contactsModalOpen) => set({ contactsModalOpen }),
+  setMyDecksModalOpen: (myDecksModalOpen) => set({ myDecksModalOpen }),
   setPendingQrContact: (pendingQrContact) => set({ pendingQrContact }),
 }));

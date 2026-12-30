@@ -275,6 +275,20 @@ export const ptBR = {
     sessionRound: "Partida #{{round}}",
     addDeckNow: "+ Novo deck agora",
   },
+  myDecks: {
+    button: "Meus Decks",
+    title: "Meus Decks & Apelidos",
+    subtitle:
+      "Cadastre seus decks pessoais com apelido e tintas para escolher rápido nas partidas.",
+    loginRequired: "Faça login por email para salvar seus decks e apelidos na sua conta.",
+    addTitle: "Novo Deck Pessoal",
+    empty: "Você ainda não salvou nenhum deck. Adicione seu primeiro deck acima!",
+    editBtn: "Editar",
+    saveEdit: "Salvar",
+    autoIncludedHint:
+      "Seus decks salvos entram automaticamente no seu QR Code de contato e ficam prontos na criação de partidas!",
+    countBadge: "{{count}} deck(s) salvo(s)",
+  },
   rematch: {
     button: "Nova Partida na Sessão",
     title: "Nova Partida — Mesma Sessão & QR",

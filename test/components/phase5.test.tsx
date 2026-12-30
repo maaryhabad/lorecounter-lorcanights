@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthModal } from "../../src/client/components/AuthModal.tsx";
 import { ContactsModal } from "../../src/client/components/ContactsModal.tsx";
 import { GameBoard } from "../../src/client/components/GameBoard.tsx";
+import { MyDecksModal } from "../../src/client/components/MyDecksModal.tsx";
 import { RoomShareModal } from "../../src/client/components/RoomShareModal.tsx";
 import { TutorialModal } from "../../src/client/components/TutorialModal.tsx";
 import { setAppLocale } from "../../src/client/i18n/index.ts";
@@ -22,6 +23,9 @@ describe("Phase 5 UI Components — Tutorial, Email OTP Auth, Contacts/Decks, 3D
       contacts: [],
       contactsLoading: false,
       contactsModalOpen: false,
+      myDecks: [],
+      myDecksLoading: false,
+      myDecksModalOpen: false,
     });
     useMatchStore.setState({
       match: null,
@@ -337,5 +341,55 @@ describe("Phase 5 UI Components — Tutorial, Email OTP Auth, Contacts/Decks, 3D
     await user.click(screen.getByTestId("confirm-qr-contact-btn"));
     expect(await screen.findByText("Ana QR")).toBeInTheDocument();
     expect(screen.getByText(/"Bugigangas"/)).toBeInTheDocument();
+  });
+
+  it("lets a signed-in user add personal decks with nicknames in MyDecksModal", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me/decks" && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ decks: useAuthStore.getState().myDecks }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "/api/auth/me/decks" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            deck: {
+              id: "udck_1",
+              userId: "usr_1",
+              name: "Amber/Steel Songs",
+              nickname: "Princesas Cantoras",
+              inks: ["ruby", "amethyst"],
+              isDefault: true,
+            },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    useAuthStore.setState({
+      user: {
+        id: "usr_1",
+        email: "mary@lorcanights.test",
+        displayName: "Mary",
+        createdAt: "2026-12-30T00:00:00.000Z",
+      },
+      myDecksModalOpen: true,
+      myDecks: [],
+    });
+
+    render(<MyDecksModal />);
+
+    await user.type(screen.getByPlaceholderText(/Nome do deck/i), "Amber/Steel Songs");
+    await user.type(screen.getByPlaceholderText(/Apelido do deck/i), "Princesas Cantoras");
+    await user.click(screen.getByRole("button", { name: /Salvar Deck/i }));
+
+    expect(await screen.findByText("Princesas Cantoras")).toBeInTheDocument();
+    expect(screen.getByText(/\(Amber\/Steel Songs\)/i)).toBeInTheDocument();
   });
 });

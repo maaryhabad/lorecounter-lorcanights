@@ -1,11 +1,14 @@
 import { Hono } from "hono";
 import {
+  createContactDeckSchema,
   createId,
   cryptoRng,
   requestOtpSchema,
+  updateContactDeckSchema,
   updateProfileSchema,
   verifyOtpSchema,
 } from "../../domain/index.ts";
+import type { InkColor, UserDeck } from "../../domain/types.ts";
 import {
   buildClearSessionCookieHeader,
   buildSessionCookieHeader,
@@ -36,6 +39,27 @@ interface UserRow {
   email: string;
   display_name: string;
   created_at: string;
+}
+
+interface UserDeckRow {
+  id: string;
+  user_id: string;
+  name: string;
+  nickname: string | null;
+  inks: string;
+  is_default: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function parseInks(raw: string | null | undefined): InkColor[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as InkColor[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 function defaultDisplayNameFromEmail(email: string): string {
@@ -97,6 +121,185 @@ authRoutes.patch("/me", async (c) => {
       displayName: parsed.data.displayName,
     },
   });
+});
+
+// Personal User Decks CRUD (/api/auth/me/decks)
+authRoutes.get("/me/decks", async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  const res = await c.env.DB.prepare(
+    `SELECT id, user_id, name, nickname, inks, is_default, created_at, updated_at
+     FROM user_decks
+     WHERE user_id = ?
+     ORDER BY is_default DESC, name ASC`,
+  )
+    .bind(user.id)
+    .all<UserDeckRow>();
+
+  const decks: UserDeck[] = (res.results ?? []).map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    nickname: row.nickname,
+    inks: parseInks(row.inks),
+    isDefault: Boolean(row.is_default),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+
+  return c.json({ decks });
+});
+
+authRoutes.post("/me/decks", async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+
+  const parsed = createContactDeckSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid deck payload", details: parsed.error.flatten() }, 400);
+  }
+
+  const deckId = createId("udck", cryptoRng);
+  const now = new Date().toISOString();
+  const nickname = parsed.data.nickname?.trim() || null;
+  const statements: D1PreparedStatement[] = [];
+
+  if (parsed.data.isDefault) {
+    statements.push(
+      c.env.DB.prepare("UPDATE user_decks SET is_default = 0 WHERE user_id = ?").bind(user.id),
+    );
+  }
+
+  statements.push(
+    c.env.DB.prepare(
+      `INSERT INTO user_decks (id, user_id, name, nickname, inks, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      deckId,
+      user.id,
+      parsed.data.name,
+      nickname,
+      JSON.stringify(parsed.data.inks),
+      parsed.data.isDefault ? 1 : 0,
+      now,
+      now,
+    ),
+  );
+
+  await c.env.DB.batch(statements);
+
+  const deck: UserDeck = {
+    id: deckId,
+    userId: user.id,
+    name: parsed.data.name,
+    nickname,
+    inks: parsed.data.inks,
+    isDefault: parsed.data.isDefault,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  return c.json({ deck }, 201);
+});
+
+authRoutes.patch("/me/decks/:deckId", async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  const deckId = c.req.param("deckId");
+  const existing = await c.env.DB.prepare(
+    `SELECT id, user_id, name, nickname, inks, is_default, created_at, updated_at
+     FROM user_decks WHERE id = ? AND user_id = ?`,
+  )
+    .bind(deckId, user.id)
+    .first<UserDeckRow>();
+
+  if (!existing) {
+    return c.json({ error: "Deck not found" }, 404);
+  }
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+
+  const parsed = updateContactDeckSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid deck payload", details: parsed.error.flatten() }, 400);
+  }
+
+  const nextName = parsed.data.name ?? existing.name;
+  const nextNickname =
+    parsed.data.nickname !== undefined ? parsed.data.nickname?.trim() || null : existing.nickname;
+  const nextInks = parsed.data.inks ?? parseInks(existing.inks);
+  const nextDefault =
+    parsed.data.isDefault !== undefined ? parsed.data.isDefault : Boolean(existing.is_default);
+  const now = new Date().toISOString();
+
+  const statements: D1PreparedStatement[] = [];
+  if (nextDefault) {
+    statements.push(
+      c.env.DB.prepare("UPDATE user_decks SET is_default = 0 WHERE user_id = ?").bind(user.id),
+    );
+  }
+
+  statements.push(
+    c.env.DB.prepare(
+      "UPDATE user_decks SET name = ?, nickname = ?, inks = ?, is_default = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+    ).bind(
+      nextName,
+      nextNickname,
+      JSON.stringify(nextInks),
+      nextDefault ? 1 : 0,
+      now,
+      deckId,
+      user.id,
+    ),
+  );
+
+  await c.env.DB.batch(statements);
+
+  return c.json({
+    deck: {
+      id: deckId,
+      userId: user.id,
+      name: nextName,
+      nickname: nextNickname,
+      inks: nextInks,
+      isDefault: nextDefault,
+      createdAt: existing.created_at,
+      updatedAt: now,
+    } satisfies UserDeck,
+  });
+});
+
+authRoutes.delete("/me/decks/:deckId", async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  await c.env.DB.prepare("DELETE FROM user_decks WHERE id = ? AND user_id = ?")
+    .bind(c.req.param("deckId"), user.id)
+    .run();
+
+  return c.json({ ok: true });
 });
 
 authRoutes.post(

@@ -35,6 +35,17 @@ export interface AuthUser {
   createdAt: string;
 }
 
+export interface UserDeck {
+  id: string;
+  userId: string;
+  name: string;
+  nickname: string | null;
+  inks: InkColor[];
+  isDefault: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface ContactDeck {
   id: string;
   contactId: string;

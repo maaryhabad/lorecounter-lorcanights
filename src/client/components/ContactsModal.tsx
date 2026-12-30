@@ -33,9 +33,11 @@ export function ContactsModal() {
   const open = useAuthStore((s) => s.contactsModalOpen);
   const user = useAuthStore((s) => s.user);
   const contacts = useAuthStore((s) => s.contacts);
+  const myDecks = useAuthStore((s) => s.myDecks);
   const contactsLoading = useAuthStore((s) => s.contactsLoading);
   const pendingQrContact = useAuthStore((s) => s.pendingQrContact);
   const setContactsModalOpen = useAuthStore((s) => s.setContactsModalOpen);
+  const setMyDecksModalOpen = useAuthStore((s) => s.setMyDecksModalOpen);
   const setAuthModalOpen = useAuthStore((s) => s.setAuthModalOpen);
   const setPendingQrContact = useAuthStore((s) => s.setPendingQrContact);
   const fetchContacts = useAuthStore((s) => s.fetchContacts);
@@ -114,24 +116,35 @@ export function ContactsModal() {
     return () => stopCamera();
   }, [stopCamera]);
 
-  // Build My Contact QR Code URL + PNG data URL
+  // Build My Contact QR Code URL + PNG data URL (auto-includes saved My Decks)
+  const bundledDecks = [
+    ...myDecks.slice(0, 6).map((d) => ({
+      name: d.name,
+      nickname: d.nickname ?? null,
+      inks: d.inks,
+      isDefault: d.isDefault,
+    })),
+    ...(myQrDeckName.trim()
+      ? [
+          {
+            name: myQrDeckName.trim(),
+            nickname: myQrDeckNickname.trim() || null,
+            inks: myQrInks.length > 0 ? myQrInks : (["amber"] as InkColor[]),
+            isDefault: myDecks.length === 0,
+          },
+        ]
+      : []),
+  ];
+  const primaryQrInks = myDecks.find((d) => d.isDefault)?.inks ?? myDecks[0]?.inks ?? myQrInks;
+
   const myQrShareUrl =
     typeof window !== "undefined" && user
       ? buildContactQrUrl(window.location.origin, {
           v: 1,
           name: user.displayName,
           email: user.email,
-          inks: myQrInks,
-          decks: myQrDeckName.trim()
-            ? [
-                {
-                  name: myQrDeckName.trim(),
-                  nickname: myQrDeckNickname.trim() || null,
-                  inks: myQrInks.length > 0 ? myQrInks : ["amber"],
-                  isDefault: true,
-                },
-              ]
-            : [],
+          inks: primaryQrInks,
+          decks: bundledDecks,
         })
       : "";
 
@@ -600,6 +613,23 @@ export function ContactsModal() {
                     {user.displayName}
                   </p>
                   <p className="text-xs text-slate-400">{user.email}</p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold text-amber-200">
+                    <Layers className="h-3.5 w-3.5" />
+                    {t("myDecks.countBadge", { count: myDecks.length })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContactsModalOpen(false);
+                      setMyDecksModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:border-amber-400/40 hover:text-amber-200"
+                  >
+                    {t("myDecks.button")}
+                  </button>
                 </div>
 
                 <button

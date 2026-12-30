@@ -274,6 +274,19 @@ export const en = {
     sessionRound: "Match #{{round}}",
     addDeckNow: "+ New deck now",
   },
+  myDecks: {
+    button: "My Decks",
+    title: "My Decks & Nicknames",
+    subtitle: "Save your personal decks with nicknames and inks for quick selection in matches.",
+    loginRequired: "Sign in with email to save your personal decks and nicknames to your account.",
+    addTitle: "New Personal Deck",
+    empty: "You haven't saved any decks yet. Add your first deck above!",
+    editBtn: "Edit",
+    saveEdit: "Save",
+    autoIncludedHint:
+      "Your saved decks are automatically bundled into your Contact QR Code and ready when starting matches!",
+    countBadge: "{{count}} saved deck(s)",
+  },
   rematch: {
     button: "Next Match in Session",
     title: "Next Match — Same Session & QR",

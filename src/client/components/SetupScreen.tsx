@@ -74,9 +74,11 @@ export function SetupScreen() {
 
   const authUser = useAuthStore((s) => s.user);
   const contacts = useAuthStore((s) => s.contacts);
+  const myDecks = useAuthStore((s) => s.myDecks);
   const setAuthModalOpen = useAuthStore((s) => s.setAuthModalOpen);
   const setSettingsModalOpen = useAuthStore((s) => s.setSettingsModalOpen);
   const setContactsModalOpen = useAuthStore((s) => s.setContactsModalOpen);
+  const setMyDecksModalOpen = useAuthStore((s) => s.setMyDecksModalOpen);
 
   const [mode, setMode] = useState<MatchMode>("single_device");
   const [joinRoomCode, setJoinRoomCode] = useState("");
@@ -293,6 +295,21 @@ export function SetupScreen() {
 
             <button
               type="button"
+              id="open-my-decks-btn"
+              onClick={() => setMyDecksModalOpen(true)}
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 text-xs font-bold text-amber-100 transition hover:bg-amber-500/25 sm:text-sm"
+            >
+              <Layers className="h-4 w-4 text-amber-300" />
+              <span>{t("myDecks.button")}</span>
+              {authUser && myDecks.length > 0 && (
+                <span className="rounded-full bg-amber-400/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                  {myDecks.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               id="open-contacts-btn"
               onClick={() => setContactsModalOpen(true)}
               className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-[#141926] px-3.5 text-xs font-semibold text-slate-200 transition hover:border-amber-400/40 hover:text-amber-200 sm:text-sm"
@@ -366,17 +383,29 @@ export function SetupScreen() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setAuthModalOpen(true)}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:text-sm ${
-              authUser
-                ? "border border-emerald-400/40 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25"
-                : "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20 hover:bg-amber-400"
-            }`}
-          >
-            {authUser ? t("auth.profileTitle") : t("auth.loginButton")}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {authUser && (
+              <button
+                type="button"
+                onClick={() => setMyDecksModalOpen(true)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3.5 text-xs font-bold text-amber-100 transition hover:bg-amber-500/25 sm:text-sm"
+              >
+                <Layers className="h-4 w-4 text-amber-300" />
+                {t("myDecks.button")}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-xs font-bold transition sm:text-sm ${
+                authUser
+                  ? "border border-emerald-400/40 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25"
+                  : "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20 hover:bg-amber-400"
+              }`}
+            >
+              {authUser ? t("auth.profileTitle") : t("auth.loginButton")}
+            </button>
+          </div>
         </section>
 
         {/* Pending Offline Sync Indicator */}
@@ -551,12 +580,22 @@ export function SetupScreen() {
               const matchingContact = contacts.find(
                 (c) => c.displayName.trim().toLowerCase() === player.name.trim().toLowerCase(),
               );
+              const isOwnPlayerSlot =
+                Boolean(authUser) &&
+                myDecks.length > 0 &&
+                (player.name.trim().toLowerCase() === authUser?.displayName.trim().toLowerCase() ||
+                  (index === 0 && !player.groupPlayerId && !matchingContact));
               const availableDecks: Array<{
                 id: string;
                 name: string;
                 nickname?: string | null;
                 inks: InkColor[];
-              }> = groupDecks.length > 0 ? groupDecks : (matchingContact?.decks ?? []);
+              }> =
+                groupDecks.length > 0
+                  ? groupDecks
+                  : isOwnPlayerSlot
+                    ? myDecks
+                    : (matchingContact?.decks ?? []);
 
               return (
                 <div
