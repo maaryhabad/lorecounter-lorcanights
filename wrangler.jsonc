@@ -43,6 +43,7 @@
   "ai": {
     "binding": "AI"
   },
+  "keep_vars": true,
   "vars": {
     "APP_ENV": "production"
   }

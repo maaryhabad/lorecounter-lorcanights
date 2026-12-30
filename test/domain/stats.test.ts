@@ -247,6 +247,89 @@ describe("domain/stats — Group Statistics & Filters", () => {
     expect(stats.deckStats[0]?.matchesPlayed).toBe(2);
     expect(stats.deckStats[0]?.winRate).toBe(50);
   });
+
+  it("unifies legacy unlinked participants and decks with linked community profiles by name", () => {
+    const mixedMatches: StoredMatchRecord[] = [
+      {
+        id: "m_legacy",
+        groupId: "g1",
+        mode: "single_device",
+        targetLore: 20,
+        totalRounds: 7,
+        durationSeconds: 700,
+        startedAt: "2026-12-01T18:00:00.000Z",
+        finishedAt: "2026-12-01T18:12:00.000Z",
+        effectsSummary: [],
+        participants: [
+          {
+            id: "lp1",
+            groupPlayerId: null,
+            playerName: "Mary",
+            inks: ["amber", "steel"],
+            deckId: null,
+            deckName: "Amber/Steel Songs",
+            finalLore: 20,
+            seatOrder: 0,
+            isWinner: true,
+          },
+          {
+            id: "lp2",
+            groupPlayerId: null,
+            playerName: "Guest",
+            inks: ["ruby"],
+            finalLore: 10,
+            seatOrder: 1,
+            isWinner: false,
+          },
+        ],
+      },
+      {
+        id: "m_new",
+        groupId: "g1",
+        mode: "single_device",
+        targetLore: 20,
+        totalRounds: 6,
+        durationSeconds: 600,
+        startedAt: "2026-12-10T18:00:00.000Z",
+        finishedAt: "2026-12-10T18:10:00.000Z",
+        effectsSummary: [],
+        participants: [
+          {
+            id: "np1",
+            groupPlayerId: "gpl_mary",
+            playerName: "Mary",
+            inks: ["amber", "steel"],
+            deckId: "dck_songs",
+            deckName: "Amber/Steel Songs",
+            deckNickname: "Princesas",
+            finalLore: 18,
+            seatOrder: 0,
+            isWinner: false,
+          },
+          {
+            id: "np2",
+            groupPlayerId: "gpl_lucas",
+            playerName: "Lucas",
+            inks: ["ruby", "amethyst"],
+            finalLore: 20,
+            seatOrder: 1,
+            isWinner: true,
+          },
+        ],
+      },
+    ];
+
+    const stats = computeGroupStats(mixedMatches);
+    const maryEntries = stats.leaderboard.filter((e) => e.playerName === "Mary");
+    expect(maryEntries).toHaveLength(1);
+    expect(maryEntries[0]?.matchesPlayed).toBe(2);
+    expect(maryEntries[0]?.wins).toBe(1);
+
+    const songsDecks = stats.deckStats.filter((d) => d.deckName === "Amber/Steel Songs");
+    expect(songsDecks).toHaveLength(1);
+    expect(songsDecks[0]?.matchesPlayed).toBe(2);
+    expect(songsDecks[0]?.deckNickname).toBe("Princesas");
+  });
 });
 
 describe("domain/realtime — Room Codes & Schemas", () => {

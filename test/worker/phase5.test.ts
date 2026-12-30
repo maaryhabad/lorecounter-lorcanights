@@ -319,4 +319,142 @@ describe("Phase 5 Workers Integration — Email OTP, Contacts + Deck Nicknames, 
     });
     expect(delRes.status).toBe(200);
   });
+
+  it("merges a legacy group into a new community unifying players, decks, and match stats, and supports deleting groups", async () => {
+    // 1. Create a legacy group (unauthenticated -> isLegacy: true) with 2 players & 1 match
+    const legacyCreate = await SELF.fetch("http://example.com/api/groups", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Grupo Antigo",
+        players: [
+          { displayName: "Mary", defaultInks: ["amber", "steel"] },
+          { displayName: "Beto", defaultInks: ["emerald", "sapphire"] },
+        ],
+      }),
+    });
+    expect(legacyCreate.status).toBe(201);
+    const { group: legacyGroup } = (await legacyCreate.json()) as {
+      group: {
+        id: string;
+        inviteCode: string;
+        players: Array<{ id: string; displayName: string }>;
+      };
+    };
+    const legacyMary = legacyGroup.players.find((p) => p.displayName === "Mary")!;
+    const legacyBeto = legacyGroup.players.find((p) => p.displayName === "Beto")!;
+
+    await SELF.fetch(
+      `http://example.com/api/groups/${legacyGroup.id}/players/${legacyMary.id}/decks`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Amber/Steel Songs",
+          nickname: "Princesas",
+          inks: ["amber", "steel"],
+          isDefault: true,
+        }),
+      },
+    );
+
+    const now = new Date().toISOString();
+    await SELF.fetch(`http://example.com/api/groups/${legacyGroup.id}/matches`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "m_legacy_merge_1",
+        mode: "single_device",
+        targetLore: 20,
+        totalRounds: 6,
+        durationSeconds: 600,
+        startedAt: now,
+        finishedAt: now,
+        participants: [
+          {
+            id: "mp_lm_1",
+            groupPlayerId: legacyMary.id,
+            playerName: "Mary",
+            inks: ["amber", "steel"],
+            deckName: "Amber/Steel Songs",
+            deckNickname: "Princesas",
+            finalLore: 20,
+            seatOrder: 0,
+            isWinner: true,
+          },
+          {
+            id: "mp_lm_2",
+            groupPlayerId: legacyBeto.id,
+            playerName: "Beto",
+            inks: ["emerald", "sapphire"],
+            finalLore: 12,
+            seatOrder: 1,
+            isWinner: false,
+          },
+        ],
+      }),
+    });
+
+    // 2. Create a new Community (overlapping player Mary + new player Lucas)
+    const targetCreate = await SELF.fetch("http://example.com/api/groups", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Comunidade Nova",
+        players: [
+          { displayName: "Mary", defaultInks: ["amber", "steel"] },
+          { displayName: "Lucas", defaultInks: ["ruby", "amethyst"] },
+        ],
+      }),
+    });
+    expect(targetCreate.status).toBe(201);
+    const { group: targetGroup } = (await targetCreate.json()) as {
+      group: { id: string; inviteCode: string };
+    };
+
+    // 3. Merge legacy group into new community
+    const mergeRes = await SELF.fetch(`http://example.com/api/groups/${targetGroup.id}/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sourceCodeOrId: legacyGroup.inviteCode }),
+    });
+    expect(mergeRes.status).toBe(200);
+    const mergeData = (await mergeRes.json()) as {
+      ok: boolean;
+      mergedMatchesCount: number;
+      mergedPlayersCount: number;
+    };
+    expect(mergeData.ok).toBe(true);
+    expect(mergeData.mergedMatchesCount).toBe(1);
+    expect(mergeData.mergedPlayersCount).toBe(2);
+
+    // 4. Old group is gone (404); target community has 3 unified players, Mary's deck, and 1 match in stats
+    const oldCheck = await SELF.fetch(`http://example.com/api/groups/${legacyGroup.inviteCode}`);
+    expect(oldCheck.status).toBe(404);
+
+    const detailRes = await SELF.fetch(`http://example.com/api/groups/${targetGroup.inviteCode}`);
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as {
+      group: { players: Array<{ displayName: string; decks: Array<{ nickname: string | null }> }> };
+      stats: { totalMatches: number; leaderboard: Array<{ playerName: string; wins: number }> };
+    };
+    expect(detail.group.players.map((p) => p.displayName).sort()).toEqual([
+      "Beto",
+      "Lucas",
+      "Mary",
+    ]);
+    const unifiedMary = detail.group.players.find((p) => p.displayName === "Mary");
+    expect(unifiedMary?.decks.some((d) => d.nickname === "Princesas")).toBe(true);
+    expect(detail.stats.totalMatches).toBe(1);
+    expect(detail.stats.leaderboard[0]?.playerName).toBe("Mary");
+    expect(detail.stats.leaderboard[0]?.wins).toBe(1);
+
+    // 5. Delete target community permanently
+    const deleteRes = await SELF.fetch(`http://example.com/api/groups/${targetGroup.id}`, {
+      method: "DELETE",
+    });
+    expect(deleteRes.status).toBe(200);
+    const afterDelete = await SELF.fetch(`http://example.com/api/groups/${targetGroup.inviteCode}`);
+    expect(afterDelete.status).toBe(404);
+  });
 });

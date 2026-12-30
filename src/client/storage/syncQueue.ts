@@ -51,6 +51,16 @@ export function rememberGroupCode(inviteCode: string): string[] {
   return next;
 }
 
+export function forgetGroupCode(inviteCode: string): string[] {
+  const normalized = inviteCode.trim().toUpperCase();
+  const current = loadSavedGroupCodes();
+  const next = current.filter((c) => c !== normalized);
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(GROUP_CODES_STORAGE_KEY, JSON.stringify(next));
+  }
+  return next;
+}
+
 export async function getPendingSyncCount(): Promise<number> {
   try {
     const db = await getSyncDb();

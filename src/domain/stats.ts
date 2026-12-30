@@ -164,13 +164,31 @@ export function computeGroupStats(
     }
   >();
 
+  // Pre-index known player & deck IDs by normalized name so legacy/unlinked matches unify with community profiles
+  const nameToPlayerId = new Map<string, string>();
+  const nameToDeckId = new Map<string, string>();
+  for (const match of filtered) {
+    for (const participant of match.participants) {
+      const normalizedPlayer = participant.playerName.trim().toLowerCase();
+      if (participant.groupPlayerId && !nameToPlayerId.has(normalizedPlayer)) {
+        nameToPlayerId.set(normalizedPlayer, participant.groupPlayerId);
+      }
+      const normalizedDeck = participant.deckName?.trim().toLowerCase();
+      if (participant.deckId && normalizedDeck && !nameToDeckId.has(normalizedDeck)) {
+        nameToDeckId.set(normalizedDeck, participant.deckId);
+      }
+    }
+  }
+
   for (const match of filtered) {
     totalRounds += match.totalRounds;
     totalDuration += match.durationSeconds;
 
     for (const participant of match.participants) {
-      const playerKey =
-        participant.groupPlayerId ?? `name:${participant.playerName.trim().toLowerCase()}`;
+      const normalizedPlayer = participant.playerName.trim().toLowerCase();
+      const resolvedPlayerId =
+        participant.groupPlayerId ?? nameToPlayerId.get(normalizedPlayer) ?? null;
+      const playerKey = resolvedPlayerId ?? `name:${normalizedPlayer}`;
       const existingPlayer = playerMap.get(playerKey);
       if (existingPlayer) {
         existingPlayer.matchesPlayed += 1;
@@ -179,7 +197,7 @@ export function computeGroupStats(
         existingPlayer.playerName = participant.playerName;
       } else {
         playerMap.set(playerKey, {
-          groupPlayerId: participant.groupPlayerId,
+          groupPlayerId: resolvedPlayerId,
           playerName: participant.playerName,
           matchesPlayed: 1,
           wins: participant.isWinner ? 1 : 0,
@@ -205,7 +223,9 @@ export function computeGroupStats(
 
       const trimmedDeck = participant.deckName?.trim();
       if (trimmedDeck) {
-        const deckKey = participant.deckId ?? `name:${trimmedDeck.toLowerCase()}`;
+        const normalizedDeck = trimmedDeck.toLowerCase();
+        const resolvedDeckId = participant.deckId ?? nameToDeckId.get(normalizedDeck) ?? null;
+        const deckKey = resolvedDeckId ?? `name:${normalizedDeck}`;
         const existingDeck = deckMap.get(deckKey);
         const trimmedNickname = participant.deckNickname?.trim() || null;
         if (existingDeck) {
@@ -215,7 +235,7 @@ export function computeGroupStats(
           if (trimmedNickname) existingDeck.deckNickname = trimmedNickname;
         } else {
           deckMap.set(deckKey, {
-            deckId: participant.deckId ?? null,
+            deckId: resolvedDeckId,
             deckName: trimmedDeck,
             deckNickname: trimmedNickname,
             inks: [...new Set(participant.inks)].sort() as InkColor[],

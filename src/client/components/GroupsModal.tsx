@@ -2,6 +2,7 @@ import {
   BarChart3,
   BookUser,
   Check,
+  GitMerge,
   History,
   KeyRound,
   Layers,
@@ -10,6 +11,7 @@ import {
   Star,
   Trash2,
   Trophy,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -24,7 +26,7 @@ import {
   type StoredMatchRecord,
 } from "../../domain/index.ts";
 import type { Contact, InkColor, PlayerDeck } from "../../domain/types.ts";
-import { loadSavedGroupCodes, rememberGroupCode } from "../storage/syncQueue.ts";
+import { forgetGroupCode, loadSavedGroupCodes, rememberGroupCode } from "../storage/syncQueue.ts";
 import { getAuthHeaders, useAuthStore } from "../store/authStore.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
@@ -35,6 +37,9 @@ interface GroupSummary {
   name: string;
   hasEditPin: boolean;
   createdAt: string;
+  playerCount?: number;
+  matchCount?: number;
+  isLegacy?: boolean;
 }
 
 interface GroupPlayerDto {
@@ -59,7 +64,9 @@ export function GroupsModal() {
   const open = useMatchStore((s) => s.groupsModalOpen);
   const setGroupsModalOpen = useMatchStore((s) => s.setGroupsModalOpen);
   const applyGroupDraft = useMatchStore((s) => s.applyGroupDraft);
+  const authUser = useAuthStore((s) => s.user);
   const contacts = useAuthStore((s) => s.contacts);
+  const myDecks = useAuthStore((s) => s.myDecks);
 
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<GroupDetailResponse | null>(null);
@@ -83,6 +90,12 @@ export function GroupsModal() {
   const [periodFilter, setPeriodFilter] = useState<StatsPeriodFilter>("all");
   const [tableFilter, setTableFilter] = useState<StatsTableSizeFilter>("all");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState<GroupSummary | null>(null);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeSourceCode, setMergeSourceCode] = useState("");
+  const [mergeSourcePin, setMergeSourcePin] = useState("");
+  const [merging, setMerging] = useState(false);
 
   const fetchGroupsList = useCallback(async () => {
     const savedCodes = loadSavedGroupCodes();
@@ -138,6 +151,9 @@ export function GroupsModal() {
     } else {
       setSelectedGroup(null);
       setErrorMsg(null);
+      setStatusMsg(null);
+      setConfirmDeleteGroup(null);
+      setMergeOpen(false);
     }
   }, [open, fetchGroupsList]);
 
@@ -147,6 +163,7 @@ export function GroupsModal() {
     e.preventDefault();
     if (newGroupName.trim().length < 2) return;
     setErrorMsg(null);
+    setStatusMsg(null);
     try {
       const res = await fetch("/api/groups", {
         method: "POST",
@@ -174,19 +191,141 @@ export function GroupsModal() {
   const handleJoinByCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinCode.trim()) return;
+    setStatusMsg(null);
     await fetchGroupDetail(joinCode.trim().toUpperCase());
     setJoinCode("");
+  };
+
+  const handleDeleteGroup = async (target: GroupSummary) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const headers: Record<string, string> = getAuthHeaders();
+    if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
+    try {
+      const res = await fetch(`/api/groups/${encodeURIComponent(target.id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers,
+      });
+      if (res.status === 403) {
+        setErrorMsg(t("groups.pinError"));
+        return;
+      }
+      if (!res.ok) {
+        setErrorMsg("Could not delete group");
+        return;
+      }
+      forgetGroupCode(target.inviteCode);
+      setConfirmDeleteGroup(null);
+      if (selectedGroup?.group.id === target.id) {
+        setSelectedGroup(null);
+      }
+      await fetchGroupsList();
+    } catch {
+      setErrorMsg("Network error");
+    }
+  };
+
+  const handleMergeGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedGroup || !mergeSourceCode.trim()) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setMerging(true);
+    const headers: Record<string, string> = getAuthHeaders({ "Content-Type": "application/json" });
+    if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
+
+    try {
+      const res = await fetch(`/api/groups/${encodeURIComponent(selectedGroup.group.id)}/merge`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: JSON.stringify({
+          sourceCodeOrId: mergeSourceCode.trim(),
+          sourceEditPin: mergeSourcePin.trim() || undefined,
+        }),
+      });
+      if (res.status === 403) {
+        setErrorMsg(t("groups.pinError"));
+        setMerging(false);
+        return;
+      }
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setErrorMsg(err.error ?? "Could not merge group");
+        setMerging(false);
+        return;
+      }
+      const data = (await res.json()) as {
+        sourceInviteCode?: string;
+        mergedMatchesCount?: number;
+        mergedPlayersCount?: number;
+      };
+      if (data.sourceInviteCode) {
+        forgetGroupCode(data.sourceInviteCode);
+      }
+      setMergeOpen(false);
+      setMergeSourceCode("");
+      setMergeSourcePin("");
+      setMerging(false);
+      setStatusMsg(
+        t("groups.mergeSuccess", {
+          matches: data.mergedMatchesCount ?? 0,
+          players: data.mergedPlayersCount ?? 0,
+        }),
+      );
+      await fetchGroupDetail(selectedGroup.group.id);
+    } catch {
+      setErrorMsg("Network error");
+      setMerging(false);
+    }
+  };
+
+  const handleAddMyself = async () => {
+    if (!selectedGroup || !authUser) return;
+    setErrorMsg(null);
+    const headers: Record<string, string> = getAuthHeaders({ "Content-Type": "application/json" });
+    if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
+
+    const defaultInks =
+      myDecks.find((d) => d.isDefault)?.inks ??
+      myDecks[0]?.inks ??
+      (["amber", "steel"] as InkColor[]);
+    const res = await fetch(`/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers,
+      body: JSON.stringify({
+        displayName: authUser.displayName,
+        defaultInks,
+        email: authUser.email,
+        decks: myDecks.map((d) => ({
+          name: d.name,
+          nickname: d.nickname ?? null,
+          inks: d.inks,
+          isDefault: d.isDefault,
+        })),
+      }),
+    });
+    if (res.status === 403) {
+      setErrorMsg(t("groups.pinError"));
+      return;
+    }
+    if (res.ok) {
+      await fetchGroupDetail(selectedGroup.group.id);
+    }
   };
 
   const handleAddPlayer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedGroup || !newPlayerName.trim()) return;
     setErrorMsg(null);
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = getAuthHeaders({ "Content-Type": "application/json" });
     if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
 
     const res = await fetch(`/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players`, {
       method: "POST",
+      credentials: "same-origin",
       headers,
       body: JSON.stringify({
         displayName: newPlayerName.trim(),
@@ -205,11 +344,11 @@ export function GroupsModal() {
 
   const handleRemovePlayer = async (playerId: string) => {
     if (!selectedGroup) return;
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = getAuthHeaders();
     if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
     const res = await fetch(
       `/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players/${encodeURIComponent(playerId)}`,
-      { method: "DELETE", headers },
+      { method: "DELETE", credentials: "same-origin", headers },
     );
     if (res.status === 403) {
       setErrorMsg(t("groups.pinError"));
@@ -222,11 +361,11 @@ export function GroupsModal() {
 
   const handleDeleteMatch = async (matchId: string) => {
     if (!selectedGroup) return;
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = getAuthHeaders();
     if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
     const res = await fetch(
       `/api/groups/${encodeURIComponent(selectedGroup.group.id)}/matches/${encodeURIComponent(matchId)}`,
-      { method: "DELETE", headers },
+      { method: "DELETE", credentials: "same-origin", headers },
     );
     if (res.status === 403) {
       setErrorMsg(t("groups.pinError"));
@@ -273,11 +412,12 @@ export function GroupsModal() {
   const handleImportContact = async (contact: Contact) => {
     if (!selectedGroup) return;
     setErrorMsg(null);
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = getAuthHeaders({ "Content-Type": "application/json" });
     if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
 
     const res = await fetch(`/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players`, {
       method: "POST",
+      credentials: "same-origin",
       headers,
       body: JSON.stringify({
         displayName: contact.displayName,
@@ -306,13 +446,14 @@ export function GroupsModal() {
     e.preventDefault();
     if (!selectedGroup || !newDeckName.trim() || newDeckInks.length === 0) return;
     setErrorMsg(null);
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = getAuthHeaders({ "Content-Type": "application/json" });
     if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
 
     const res = await fetch(
       `/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players/${encodeURIComponent(playerId)}/decks`,
       {
         method: "POST",
+        credentials: "same-origin",
         headers,
         body: JSON.stringify({
           name: newDeckName.trim(),
@@ -341,13 +482,14 @@ export function GroupsModal() {
   const handleSetDefaultDeck = async (playerId: string, deckId: string) => {
     if (!selectedGroup) return;
     setErrorMsg(null);
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = getAuthHeaders({ "Content-Type": "application/json" });
     if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
 
     const res = await fetch(
       `/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players/${encodeURIComponent(playerId)}/decks/${encodeURIComponent(deckId)}`,
       {
         method: "PATCH",
+        credentials: "same-origin",
         headers,
         body: JSON.stringify({ isDefault: true }),
       },
@@ -365,12 +507,12 @@ export function GroupsModal() {
   const handleDeleteDeck = async (playerId: string, deckId: string) => {
     if (!selectedGroup) return;
     setErrorMsg(null);
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = getAuthHeaders();
     if (editPinInput.trim()) headers["X-Group-Pin"] = editPinInput.trim();
 
     const res = await fetch(
       `/api/groups/${encodeURIComponent(selectedGroup.group.id)}/players/${encodeURIComponent(playerId)}/decks/${encodeURIComponent(deckId)}`,
-      { method: "DELETE", headers },
+      { method: "DELETE", credentials: "same-origin", headers },
     );
     if (res.status === 403) {
       setErrorMsg(t("groups.pinError"));
@@ -405,6 +547,19 @@ export function GroupsModal() {
     });
   };
 
+  const otherGroups = selectedGroup ? groups.filter((g) => g.id !== selectedGroup.group.id) : [];
+  const isSelfInGroup =
+    Boolean(authUser) &&
+    Boolean(
+      selectedGroup?.group.players.some(
+        (gp) =>
+          (gp.email &&
+            authUser?.email &&
+            gp.email.trim().toLowerCase() === authUser.email.trim().toLowerCase()) ||
+          gp.displayName.trim().toLowerCase() === authUser?.displayName.trim().toLowerCase(),
+      ),
+    );
+
   return (
     <div
       role="dialog"
@@ -413,7 +568,7 @@ export function GroupsModal() {
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-2 backdrop-blur-sm sm:items-center sm:p-4"
     >
       <div className="surface-vellum flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl border border-white/15 p-4 shadow-2xl sm:p-6">
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
           <div>
             <h2 id="groups-modal-title" className="text-base font-bold text-amber-200 sm:text-lg">
               {selectedGroup ? selectedGroup.group.name : t("groups.title")}
@@ -424,24 +579,61 @@ export function GroupsModal() {
                 : t("groups.subtitle")}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {selectedGroup && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedGroup(null);
-                  setErrorMsg(null);
-                }}
-                className="min-h-12 rounded-xl border border-white/10 bg-[#141926] px-3 text-xs font-semibold text-slate-200"
-              >
-                {t("groups.myGroups")}
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-testid="toggle-merge-group-btn"
+                  onClick={() => {
+                    setMergeOpen((v) => !v);
+                    setConfirmDeleteGroup(null);
+                    if (!mergeSourceCode && otherGroups[0]) {
+                      setMergeSourceCode(otherGroups[0].inviteCode);
+                    }
+                  }}
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                    mergeOpen
+                      ? "border-amber-400 bg-amber-500/20 text-amber-100"
+                      : "border-amber-400/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                  }`}
+                >
+                  <GitMerge className="h-3.5 w-3.5" />
+                  <span>{t("groups.mergeAction")}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="delete-selected-group-btn"
+                  onClick={() => {
+                    setConfirmDeleteGroup(selectedGroup.group);
+                    setMergeOpen(false);
+                  }}
+                  aria-label={t("groups.deleteGroup")}
+                  title={t("groups.deleteGroup")}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedGroup(null);
+                    setErrorMsg(null);
+                    setStatusMsg(null);
+                    setMergeOpen(false);
+                    setConfirmDeleteGroup(null);
+                  }}
+                  className="min-h-11 rounded-xl border border-white/10 bg-[#141926] px-3 text-xs font-semibold text-slate-200"
+                >
+                  {t("groups.myGroups")}
+                </button>
+              </>
             )}
             <button
               type="button"
               onClick={() => setGroupsModalOpen(false)}
               aria-label={t("history.close")}
-              className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-white/10 bg-black/30 text-slate-300 hover:text-white"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-white/10 bg-black/30 text-slate-300 hover:text-white"
             >
               <X className="h-5 w-5" />
             </button>
@@ -454,9 +646,41 @@ export function GroupsModal() {
           </div>
         )}
 
+        {statusMsg && (
+          <div className="mt-3 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-medium text-emerald-100">
+            {statusMsg}
+          </div>
+        )}
+
+        {confirmDeleteGroup && (
+          <div
+            data-testid="confirm-delete-group-banner"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/50 bg-rose-950/60 px-3.5 py-2.5 text-xs text-rose-100"
+          >
+            <span>{t("groups.deleteGroupConfirm", { name: confirmDeleteGroup.name })}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteGroup(null)}
+                className="min-h-9 rounded-lg border border-white/15 bg-black/30 px-3 text-xs text-slate-200"
+              >
+                {t("decks.cancel")}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-delete-group-btn"
+                onClick={() => void handleDeleteGroup(confirmDeleteGroup)}
+                className="min-h-9 rounded-lg bg-rose-500 px-3 text-xs font-bold text-white hover:bg-rose-400"
+              >
+                {t("groups.confirmDelete")}
+              </button>
+            </div>
+          </div>
+        )}
+
         {!selectedGroup ? (
           <div className="mt-4 flex-1 space-y-5 overflow-y-auto pr-1">
-            {/* Existing groups */}
+            {/* Existing communities */}
             <div className="space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 {t("groups.myGroups")}
@@ -468,18 +692,48 @@ export function GroupsModal() {
               ) : (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {groups.map((g) => (
-                    <button
+                    <div
                       key={g.id}
-                      type="button"
-                      onClick={() => void fetchGroupDetail(g.inviteCode)}
-                      className="flex min-h-14 items-center justify-between rounded-xl border border-white/10 bg-[#0b0f17] px-4 py-3 text-left transition hover:border-amber-400/45"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0b0f17] px-3.5 py-2.5 transition hover:border-amber-400/45"
                     >
-                      <div>
-                        <p className="font-semibold text-slate-100">{g.name}</p>
-                        <p className="font-mono text-xs text-amber-300">{g.inviteCode}</p>
+                      <button
+                        type="button"
+                        onClick={() => void fetchGroupDetail(g.inviteCode)}
+                        className="flex min-h-12 flex-1 flex-col items-start justify-center text-left"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-100">{g.name}</span>
+                          {g.isLegacy && (
+                            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                              {t("groups.legacyBadge")}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="font-mono text-amber-300">{g.inviteCode}</span>
+                          {(g.playerCount !== undefined || g.matchCount !== undefined) && (
+                            <span className="text-slate-400">
+                              {t("groups.summaryCounts", {
+                                players: g.playerCount ?? 0,
+                                matches: g.matchCount ?? 0,
+                              })}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1">
+                        {g.hasEditPin && <Lock className="h-4 w-4 text-slate-400" />}
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteGroup(g)}
+                          aria-label={`${t("groups.deleteGroup")} ${g.name}`}
+                          title={t("groups.deleteGroup")}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-500/20 hover:text-rose-200"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
-                      {g.hasEditPin && <Lock className="h-4 w-4 text-slate-400" />}
-                    </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -552,6 +806,71 @@ export function GroupsModal() {
           </div>
         ) : (
           <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+            {/* Merge Old Group Panel */}
+            {mergeOpen && (
+              <form
+                data-testid="merge-group-form"
+                onSubmit={(e) => void handleMergeGroup(e)}
+                className="space-y-2.5 rounded-xl border border-amber-400/40 bg-amber-500/[0.08] p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-amber-200">
+                    <GitMerge className="h-4 w-4" />
+                    {t("groups.mergeTitle")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setMergeOpen(false)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-300">{t("groups.mergeHint")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {otherGroups.length > 0 ? (
+                    <select
+                      aria-label={t("groups.mergeSelectLabel")}
+                      value={mergeSourceCode}
+                      onChange={(e) => setMergeSourceCode(e.target.value)}
+                      className="min-h-10 flex-1 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 text-xs text-slate-100"
+                    >
+                      <option value="">{t("groups.mergeSelectLabel")}</option>
+                      {otherGroups.map((og) => (
+                        <option key={og.id} value={og.inviteCode}>
+                          {og.name} ({og.inviteCode}
+                          {og.isLegacy ? ` • ${t("groups.legacyBadge")}` : ""})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={mergeSourceCode}
+                      onChange={(e) => setMergeSourceCode(e.target.value)}
+                      placeholder={t("groups.joinPlaceholder")}
+                      className="min-h-10 flex-1 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 font-mono text-xs uppercase text-slate-100"
+                    />
+                  )}
+                  <input
+                    type="password"
+                    value={mergeSourcePin}
+                    onChange={(e) => setMergeSourcePin(e.target.value)}
+                    placeholder={t("groups.optionalPin")}
+                    className="min-h-10 w-36 rounded-lg border border-white/15 bg-[#0b0f17] px-2.5 text-xs text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={merging || !mergeSourceCode.trim()}
+                    data-testid="confirm-merge-group-btn"
+                    className="min-h-10 rounded-lg bg-amber-500 px-4 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {t("groups.mergeConfirm")}
+                  </button>
+                </div>
+              </form>
+            )}
+
             {/* Group Pin input if protected */}
             {selectedGroup.group.hasEditPin && (
               <div className="flex items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/5 px-3 py-2">
@@ -596,7 +915,19 @@ export function GroupsModal() {
 
             {innerTab === "players" && (
               <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-                <p className="text-xs text-slate-400">{t("groups.selectPlayersHint")}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-400">{t("groups.selectPlayersHint")}</p>
+                  {authUser && !isSelfInGroup && (
+                    <button
+                      type="button"
+                      onClick={() => void handleAddMyself()}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/25"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      {t("groups.addMeWithDecks", { name: authUser.displayName })}
+                    </button>
+                  )}
+                </div>
 
                 <div className="space-y-2.5">
                   {selectedGroup.group.players.map((p) => {
@@ -1087,9 +1418,13 @@ export function GroupsModal() {
                             }`}
                           >
                             {p.playerName}: {p.finalLore}
-                            {p.deckName && (
+                            {(p.deckNickname || p.deckName) && (
                               <span className="ml-1.5 text-[10px] font-normal text-slate-400">
-                                ({p.deckName})
+                                (
+                                {p.deckNickname && p.deckName
+                                  ? `${p.deckNickname} • ${p.deckName}`
+                                  : (p.deckNickname ?? p.deckName)}
+                                )
                               </span>
                             )}
                           </span>

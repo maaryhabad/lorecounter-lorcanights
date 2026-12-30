@@ -217,13 +217,28 @@ groupRoutes.get("/", async (c) => {
     }
   }
 
-  const list = [...groupsMap.values()].map((g) => ({
-    id: g.id,
-    inviteCode: g.invite_code,
-    name: g.name,
-    hasEditPin: Boolean(g.edit_pin_hash),
-    createdAt: g.created_at,
-  }));
+  const list = [];
+  for (const g of groupsMap.values()) {
+    const counts = await c.env.DB.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM group_players WHERE group_id = ?) AS player_count,
+        (SELECT COUNT(*) FROM matches WHERE group_id = ?) AS match_count,
+        (SELECT COUNT(*) FROM group_memberships WHERE group_id = ?) AS member_count`,
+    )
+      .bind(g.id, g.id, g.id)
+      .first<{ player_count: number; match_count: number; member_count: number }>();
+
+    list.push({
+      id: g.id,
+      inviteCode: g.invite_code,
+      name: g.name,
+      hasEditPin: Boolean(g.edit_pin_hash),
+      createdAt: g.created_at,
+      playerCount: Number(counts?.player_count ?? 0),
+      matchCount: Number(counts?.match_count ?? 0),
+      isLegacy: Number(counts?.member_count ?? 0) === 0,
+    });
+  }
 
   return c.json({ groups: list });
 });
@@ -819,4 +834,223 @@ groupRoutes.delete("/:codeOrId/matches/:matchId", async (c) => {
     .run();
 
   return c.json({ ok: true });
+});
+
+// Delete a group/community permanently (cascades players, decks, sessions, matches, memberships)
+groupRoutes.delete("/:codeOrId", async (c) => {
+  const group = await findGroup(c.env.DB, c.req.param("codeOrId"));
+  if (!group) return c.json({ error: "Group not found" }, 404);
+
+  const auth = await authorizeGroupEdit(c, group);
+  if (!auth.authorized) {
+    return c.json({ error: auth.error }, 403);
+  }
+
+  await c.env.DB.prepare("DELETE FROM groups WHERE id = ?").bind(group.id).run();
+  return c.json({ ok: true, deletedGroupId: group.id, deletedInviteCode: group.invite_code });
+});
+
+// Merge a source (e.g. legacy) group into a target community, unifying players, decks, sessions & match stats
+groupRoutes.post("/:codeOrId/merge", async (c) => {
+  const target = await findGroup(c.env.DB, c.req.param("codeOrId"));
+  if (!target) return c.json({ error: "Target group not found" }, 404);
+
+  const targetAuth = await authorizeGroupEdit(c, target);
+  if (!targetAuth.authorized) {
+    return c.json({ error: targetAuth.error }, 403);
+  }
+
+  let body: { sourceCodeOrId?: string; sourceEditPin?: string };
+  try {
+    body = (await c.req.json()) as { sourceCodeOrId?: string; sourceEditPin?: string };
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+
+  const sourceCodeOrId = body.sourceCodeOrId?.trim();
+  if (!sourceCodeOrId) {
+    return c.json({ error: "sourceCodeOrId is required" }, 400);
+  }
+
+  const source = await findGroup(c.env.DB, sourceCodeOrId);
+  if (!source) return c.json({ error: "Source group not found" }, 404);
+  if (source.id === target.id) {
+    return c.json({ error: "Cannot merge a group into itself" }, 400);
+  }
+
+  if (source.edit_pin_hash) {
+    const providedSourcePin = body.sourceEditPin?.trim() || c.req.header("x-group-pin") || "";
+    const ok = providedSourcePin ? await verifyPin(providedSourcePin, source.edit_pin_hash) : false;
+    if (!ok) {
+      return c.json({ error: "Invalid or missing edit PIN for source group" }, 403);
+    }
+  }
+
+  const [targetPlayersRes, sourcePlayersRes, targetDecksRes, sourceDecksRes, sourceMatchesCount] =
+    await Promise.all([
+      c.env.DB.prepare(
+        "SELECT id, group_id, display_name, default_inks, avatar_color, contact_id, email, created_at FROM group_players WHERE group_id = ?",
+      )
+        .bind(target.id)
+        .all<GroupPlayerRow>(),
+      c.env.DB.prepare(
+        "SELECT id, group_id, display_name, default_inks, avatar_color, contact_id, email, created_at FROM group_players WHERE group_id = ?",
+      )
+        .bind(source.id)
+        .all<GroupPlayerRow>(),
+      c.env.DB.prepare(
+        `SELECT pd.id, pd.group_player_id, pd.name, pd.nickname, pd.inks, pd.is_default, pd.created_at, pd.updated_at
+         FROM player_decks pd
+         INNER JOIN group_players gp ON gp.id = pd.group_player_id
+         WHERE gp.group_id = ?`,
+      )
+        .bind(target.id)
+        .all<PlayerDeckRow>(),
+      c.env.DB.prepare(
+        `SELECT pd.id, pd.group_player_id, pd.name, pd.nickname, pd.inks, pd.is_default, pd.created_at, pd.updated_at
+         FROM player_decks pd
+         INNER JOIN group_players gp ON gp.id = pd.group_player_id
+         WHERE gp.group_id = ?`,
+      )
+        .bind(source.id)
+        .all<PlayerDeckRow>(),
+      c.env.DB.prepare("SELECT COUNT(*) AS cnt FROM matches WHERE group_id = ?")
+        .bind(source.id)
+        .first<{ cnt: number }>(),
+    ]);
+
+  const targetPlayers = targetPlayersRes.results ?? [];
+  const sourcePlayers = sourcePlayersRes.results ?? [];
+  const targetDecksByPlayer = new Map<string, PlayerDeckRow[]>();
+  for (const d of targetDecksRes.results ?? []) {
+    const arr = targetDecksByPlayer.get(d.group_player_id) ?? [];
+    arr.push(d);
+    targetDecksByPlayer.set(d.group_player_id, arr);
+  }
+  const sourceDecksByPlayer = new Map<string, PlayerDeckRow[]>();
+  for (const d of sourceDecksRes.results ?? []) {
+    const arr = sourceDecksByPlayer.get(d.group_player_id) ?? [];
+    arr.push(d);
+    sourceDecksByPlayer.set(d.group_player_id, arr);
+  }
+
+  const statements: D1PreparedStatement[] = [];
+  const duplicateSourcePlayerIds: string[] = [];
+
+  for (const sp of sourcePlayers) {
+    const spEmail = sp.email?.trim().toLowerCase() || null;
+    const spName = sp.display_name.trim().toLowerCase();
+
+    const matchedTarget = targetPlayers.find((tp) => {
+      const tpEmail = tp.email?.trim().toLowerCase() || null;
+      if (spEmail && tpEmail && spEmail === tpEmail) return true;
+      return tp.display_name.trim().toLowerCase() === spName;
+    });
+
+    if (matchedTarget) {
+      // Unify decks from source player into matched target player
+      const tpDecks = targetDecksByPlayer.get(matchedTarget.id) ?? [];
+      const spDecks = sourceDecksByPlayer.get(sp.id) ?? [];
+      for (const sd of spDecks) {
+        const dupDeck = tpDecks.find(
+          (td) => td.name.trim().toLowerCase() === sd.name.trim().toLowerCase(),
+        );
+        if (dupDeck) {
+          if (!dupDeck.nickname && sd.nickname) {
+            statements.push(
+              c.env.DB.prepare("UPDATE player_decks SET nickname = ? WHERE id = ?").bind(
+                sd.nickname,
+                dupDeck.id,
+              ),
+            );
+          }
+          statements.push(
+            c.env.DB.prepare("UPDATE match_participants SET deck_id = ? WHERE deck_id = ?").bind(
+              dupDeck.id,
+              sd.id,
+            ),
+          );
+        } else {
+          statements.push(
+            c.env.DB.prepare(
+              "UPDATE player_decks SET group_player_id = ?, is_default = 0 WHERE id = ?",
+            ).bind(matchedTarget.id, sd.id),
+          );
+          tpDecks.push({ ...sd, group_player_id: matchedTarget.id, is_default: 0 });
+          targetDecksByPlayer.set(matchedTarget.id, tpDecks);
+        }
+      }
+
+      // Preserve email/contact_id if target player was missing them
+      if ((!matchedTarget.email && sp.email) || (!matchedTarget.contact_id && sp.contact_id)) {
+        statements.push(
+          c.env.DB.prepare(
+            "UPDATE group_players SET email = COALESCE(email, ?), contact_id = COALESCE(contact_id, ?) WHERE id = ?",
+          ).bind(sp.email ?? null, sp.contact_id ?? null, matchedTarget.id),
+        );
+      }
+
+      // Re-point match history participants to the unified target player
+      statements.push(
+        c.env.DB.prepare(
+          "UPDATE match_participants SET group_player_id = ? WHERE group_player_id = ?",
+        ).bind(matchedTarget.id, sp.id),
+      );
+      duplicateSourcePlayerIds.push(sp.id);
+    } else {
+      // Move unique player directly into target community
+      statements.push(
+        c.env.DB.prepare("UPDATE group_players SET group_id = ? WHERE id = ?").bind(
+          target.id,
+          sp.id,
+        ),
+      );
+    }
+  }
+
+  // Move sessions, matches, and memberships into target community
+  statements.push(
+    c.env.DB.prepare("UPDATE group_sessions SET group_id = ? WHERE group_id = ?").bind(
+      target.id,
+      source.id,
+    ),
+    c.env.DB.prepare("UPDATE matches SET group_id = ? WHERE group_id = ?").bind(
+      target.id,
+      source.id,
+    ),
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO group_memberships (user_id, group_id, role, created_at)
+       SELECT user_id, ?, role, created_at FROM group_memberships WHERE group_id = ?`,
+    ).bind(target.id, source.id),
+  );
+
+  // Remove merged duplicate players (after match_participants & unique decks were re-pointed)
+  for (const dupId of duplicateSourcePlayerIds) {
+    statements.push(c.env.DB.prepare("DELETE FROM group_players WHERE id = ?").bind(dupId));
+  }
+
+  // Ensure current authenticated user has membership on target community
+  const user = await getAuthenticatedUser(c);
+  if (user) {
+    statements.push(
+      c.env.DB.prepare(
+        "INSERT OR IGNORE INTO group_memberships (user_id, group_id, role, created_at) VALUES (?, ?, 'owner', ?)",
+      ).bind(user.id, target.id, new Date().toISOString()),
+    );
+  }
+
+  // Delete the now-merged source group
+  statements.push(c.env.DB.prepare("DELETE FROM groups WHERE id = ?").bind(source.id));
+
+  await c.env.DB.batch(statements);
+
+  return c.json({
+    ok: true,
+    targetGroupId: target.id,
+    targetInviteCode: target.invite_code,
+    sourceGroupId: source.id,
+    sourceInviteCode: source.invite_code,
+    mergedPlayersCount: sourcePlayers.length,
+    mergedMatchesCount: Number(sourceMatchesCount?.cnt ?? 0),
+  });
 });

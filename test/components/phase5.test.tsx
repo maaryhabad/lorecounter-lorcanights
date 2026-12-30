@@ -392,4 +392,51 @@ describe("Phase 5 UI Components — Tutorial, Email OTP Auth, Contacts/Decks, 3D
     expect(await screen.findByText("Princesas Cantoras")).toBeInTheDocument();
     expect(screen.getByText(/\(Amber\/Steel Songs\)/i)).toBeInTheDocument();
   });
+
+  it("displays legacy badge and supports deleting an old group in GroupsModal", async () => {
+    const user = userEvent.setup();
+    const { GroupsModal } = await import("../../src/client/components/GroupsModal.tsx");
+    let groupsList = [
+      {
+        id: "grp_old",
+        inviteCode: "GRP-OLD1",
+        name: "Mesa Antiga",
+        hasEditPin: false,
+        createdAt: "2026-10-01T00:00:00.000Z",
+        playerCount: 3,
+        matchCount: 5,
+        isLegacy: true,
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/groups") && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ groups: groupsList }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "/api/groups/grp_old" && init?.method === "DELETE") {
+        groupsList = [];
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    useMatchStore.setState({ groupsModalOpen: true });
+    render(<GroupsModal />);
+
+    expect(await screen.findByText("Mesa Antiga")).toBeInTheDocument();
+    expect(screen.getByText(/Grupo antigo/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Excluir Mesa Antiga/i }));
+    expect(screen.getByTestId("confirm-delete-group-banner")).toBeInTheDocument();
+    await user.click(screen.getByTestId("confirm-delete-group-btn"));
+
+    expect(await screen.findByText(/Nenhuma comunidade salva ainda/i)).toBeInTheDocument();
+  });
 });
