@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import {
+  adjustCommanderDamage,
   adjustLore,
+  adjustPoison,
   attachEffect,
   beginTurnTransition,
   cancelPendingTransition,
@@ -21,6 +23,7 @@ import {
   startTimer,
   swapMatchSeats,
   tickTimer,
+  toggleMonarch,
   triggerReminderEffect,
   undo,
   updateMatchTimer,
@@ -30,6 +33,7 @@ import type {
   AttachEffectInput,
   CatalogCard,
   InkColor,
+  ManaColor,
   MatchConfig,
   MatchState,
   PlayerDeck,
@@ -112,6 +116,14 @@ interface MatchStoreState {
   exitToSetup: () => void;
 
   changeLore: (playerId: string, delta: number, reason?: string) => void;
+  changePoison: (playerId: string, delta: number) => void;
+  changeCommanderDamage: (
+    targetPlayerId: string,
+    sourcePlayerId: string,
+    delta: number,
+    alsoAdjustLife?: boolean,
+  ) => void;
+  togglePlayerMonarch: (playerId: string) => void;
   attachEffectToMatch: (input: AttachEffectInput) => void;
   removeEffectFromMatch: (effectId: string) => void;
   fireReminderEffect: (effectId: string) => void;
@@ -171,6 +183,7 @@ interface MatchStoreState {
       deckName: string | null;
       deckNickname?: string | null;
       inks: InkColor[];
+      manaColors?: ManaColor[];
     }>,
     options?: { startingPlayerIndex?: number },
   ) => Promise<void>;
@@ -455,6 +468,71 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
     } else {
       soundEngine.play("lore");
     }
+    persistMatch(next);
+    set({ match: next });
+  },
+
+  changePoison: (playerId, delta) => {
+    const { match: current, roomCode } = get();
+    if (!current) return;
+    soundEngine.unlock();
+    if (roomCode) {
+      getRoomClient().send({ type: "ADJUST_POISON", playerId, delta });
+      return;
+    }
+    const prevStatus = current.status;
+    const next = adjustPoison(current, playerId, delta);
+    if (next === current) return;
+
+    if (next.status === "victory" && prevStatus !== "victory") {
+      soundEngine.play("victory");
+    } else {
+      soundEngine.play("lore");
+    }
+    persistMatch(next);
+    set({ match: next });
+  },
+
+  changeCommanderDamage: (targetPlayerId, sourcePlayerId, delta, alsoAdjustLife = true) => {
+    const { match: current, roomCode } = get();
+    if (!current) return;
+    soundEngine.unlock();
+    if (roomCode) {
+      getRoomClient().send({
+        type: "ADJUST_COMMANDER_DAMAGE",
+        targetPlayerId,
+        sourcePlayerId,
+        delta,
+        alsoAdjustLife,
+      });
+      return;
+    }
+    const prevStatus = current.status;
+    const next = adjustCommanderDamage(current, targetPlayerId, sourcePlayerId, delta, {
+      alsoAdjustLife,
+    });
+    if (next === current) return;
+
+    if (next.status === "victory" && prevStatus !== "victory") {
+      soundEngine.play("victory");
+    } else {
+      soundEngine.play("lore");
+    }
+    persistMatch(next);
+    set({ match: next });
+  },
+
+  togglePlayerMonarch: (playerId) => {
+    const { match: current, roomCode } = get();
+    if (!current) return;
+    soundEngine.unlock();
+    if (roomCode) {
+      getRoomClient().send({ type: "TOGGLE_MONARCH", playerId });
+      return;
+    }
+    const next = toggleMonarch(current, playerId);
+    if (next === current) return;
+    soundEngine.play("trigger");
     persistMatch(next);
     set({ match: next });
   },
@@ -961,6 +1039,10 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
 
     // Session seating (tableShape, turnDirection, rotations) is preserved once per session!
     const nextConfig: MatchConfig = {
+      gameType: prevMatch.gameType ?? "lorcana",
+      magicFormat: prevMatch.magicFormat ?? null,
+      startingLife: prevMatch.startingLife,
+      commanderDamageEnabled: prevMatch.commanderDamageEnabled,
       mode: roomCode ? "multi_device" : "single_device",
       targetLore: prevMatch.targetLore,
       startingPlayerIndex:
@@ -980,6 +1062,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
         return {
           name: p.name,
           inks: chosen ? chosen.inks : p.inks,
+          manaColors: chosen?.manaColors ?? p.manaColors,
           rotation: p.rotation,
           groupPlayerId:
             p.groupPlayerId ?? get().groupPlayerMap[p.name.trim().toLowerCase()] ?? null,

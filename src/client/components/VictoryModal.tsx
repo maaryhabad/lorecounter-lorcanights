@@ -1,6 +1,7 @@
 import { ArrowRight, CheckCircle2, CloudOff, Play, RefreshCw, Save, Trophy } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isMagicMatch, isPlayerEliminated } from "../../domain/engine.ts";
 import { formatTimerSeconds } from "../../domain/timer.ts";
 import { AdSlot } from "../ads/AdSlot.tsx";
 import { useMatchStore } from "../store/matchStore.ts";
@@ -21,8 +22,16 @@ export function VictoryModal() {
 
   if (match?.status !== "victory") return null;
 
+  const isMagic = isMagicMatch(match);
   const winner = match.players.find((p) => p.id === match.winnerId) ?? match.players[0];
-  const sortedPlayers = [...match.players].sort((a, b) => b.lore - a.lore);
+  const sortedPlayers = [...match.players].sort((a, b) => {
+    if (isMagic) {
+      const aElim = isPlayerEliminated(match, a) ? 1 : 0;
+      const bElim = isPlayerEliminated(match, b) ? 1 : 0;
+      if (aElim !== bElim) return aElim - bElim;
+    }
+    return b.lore - a.lore;
+  });
   const elapsedSec = Math.max(
     0,
     Math.floor((Date.now() - new Date(match.startedAt).getTime()) / 1000),
@@ -94,6 +103,11 @@ export function VictoryModal() {
                   {idx + 1}. {p.name}
                 </span>
                 {p.deckName && <span className="ml-2 text-xs text-slate-400">({p.deckName})</span>}
+                {isMagic && isPlayerEliminated(match, p) && (
+                  <span className="ml-2 rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-300">
+                    {t("magic.eliminated")}
+                  </span>
+                )}
               </div>
               <span className="lore-numeral text-xl font-bold">{p.lore}</span>
             </div>

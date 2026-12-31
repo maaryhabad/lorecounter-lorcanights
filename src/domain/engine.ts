@@ -28,6 +28,62 @@ export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 5;
 export const DEFAULT_TARGET_LORE = 20;
 export const TARGET_LORE_PRESETS = [15, 20, 25, 40] as const;
+export const MAGIC_LIFE_PRESETS = [20, 25, 30, 40] as const;
+export const MAGIC_POISON_LETHAL = 10;
+export const MAGIC_COMMANDER_DAMAGE_LETHAL = 21;
+
+export function isMagicMatch(state: Pick<MatchState, "gameType">): boolean {
+  return state.gameType === "magic";
+}
+
+export function isPlayerEliminated(
+  state: Pick<MatchState, "gameType" | "commanderDamageEnabled">,
+  player: Player,
+): boolean {
+  if (!isMagicMatch(state)) {
+    return false;
+  }
+  if (player.lore <= 0) {
+    return true;
+  }
+  if ((player.poison ?? 0) >= MAGIC_POISON_LETHAL) {
+    return true;
+  }
+  if (state.commanderDamageEnabled && player.commanderDamage) {
+    for (const dmg of Object.values(player.commanderDamage)) {
+      if (dmg >= MAGIC_COMMANDER_DAMAGE_LETHAL) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function clonePlayer(p: Player): Player {
+  return {
+    ...p,
+    inks: [...p.inks],
+    ...(p.manaColors ? { manaColors: [...p.manaColors] } : {}),
+    ...(p.commanderDamage ? { commanderDamage: { ...p.commanderDamage } } : {}),
+  };
+}
+
+function evaluateMagicVictory(
+  state: Pick<
+    MatchState,
+    "gameType" | "commanderDamageEnabled" | "status" | "winnerId" | "continuedAfterVictory"
+  >,
+  nextPlayers: readonly Player[],
+): { status: MatchState["status"]; winnerId: string | null; justWon: boolean } {
+  if (!isMagicMatch(state) || state.status !== "active" || state.continuedAfterVictory) {
+    return { status: state.status, winnerId: state.winnerId, justWon: false };
+  }
+  const alive = nextPlayers.filter((p) => !isPlayerEliminated(state, p));
+  if (alive.length === 1 && alive[0]) {
+    return { status: "victory", winnerId: alive[0].id, justWon: true };
+  }
+  return { status: state.status, winnerId: state.winnerId, justWon: false };
+}
 
 export function getDefaultSeatRotations(playerCount: number): SeatRotation[] {
   switch (playerCount) {
@@ -46,7 +102,7 @@ export function getDefaultSeatRotations(playerCount: number): SeatRotation[] {
 
 function captureSnapshot(state: MatchState): MatchSnapshot {
   return {
-    players: state.players.map((p) => ({ ...p, inks: [...p.inks] })),
+    players: state.players.map(clonePlayer),
     activePlayerIndex: state.activePlayerIndex,
     startingPlayerIndex: state.startingPlayerIndex,
     turnDirection: state.turnDirection ?? "clockwise",
@@ -136,12 +192,37 @@ export function createMatch(
   const parsed = matchConfigSchema.parse(rawConfig);
   const timestamp = nowIso ?? parsed.startedAt ?? new Date().toISOString();
   const defaultRotations = getDefaultSeatRotations(parsed.players.length);
+  const isMagic = parsed.gameType === "magic";
+  const startingLife = isMagic ? (parsed.startingLife ?? parsed.targetLore ?? 20) : 0;
+  const resolvedMagicFormat = isMagic
+    ? (parsed.magicFormat ??
+      (startingLife === 40
+        ? "commander"
+        : startingLife === 25
+          ? "brawl"
+          : startingLife === 30
+            ? "two_headed_giant"
+            : startingLife === 20
+              ? "standard"
+              : "custom"))
+    : null;
+  const commanderDamageEnabled = isMagic
+    ? (parsed.commanderDamageEnabled ?? resolvedMagicFormat === "commander")
+    : false;
 
   const players: Player[] = parsed.players.map((p, index) => ({
     id: p.id ?? createId(`p${index + 1}`, rng),
     name: p.name.trim(),
     inks: [...p.inks],
-    lore: 0,
+    ...(isMagic
+      ? {
+          manaColors: [...(p.manaColors ?? [])],
+          poison: 0,
+          commanderDamage: {},
+          isMonarch: false,
+        }
+      : {}),
+    lore: isMagic ? startingLife : 0,
     seatOrder: index,
     rotation: p.rotation ?? defaultRotations[index] ?? 0,
     groupPlayerId: p.groupPlayerId ?? null,
@@ -173,8 +254,16 @@ export function createMatch(
 
   return {
     id: parsed.id ?? createId("match", rng),
+    gameType: parsed.gameType,
+    ...(isMagic
+      ? {
+          magicFormat: resolvedMagicFormat,
+          startingLife,
+          commanderDamageEnabled,
+        }
+      : {}),
     mode: parsed.mode,
-    targetLore: parsed.targetLore,
+    targetLore: isMagic ? startingLife : parsed.targetLore,
     startedAt: timestamp,
     sessionId: parsed.sessionId ?? null,
     sessionRoundNumber: parsed.sessionRoundNumber ?? null,
@@ -231,7 +320,10 @@ export function adjustLore(
     throw new Error(`Player not found: ${playerId}`);
   }
 
-  const nextLore = Math.max(0, target.lore + delta);
+  const isMagic = isMagicMatch(state);
+  const nextLore = isMagic
+    ? Math.max(-999, Math.min(9999, target.lore + delta))
+    : Math.max(0, target.lore + delta);
   const appliedDelta = nextLore - target.lore;
   if (appliedDelta === 0) {
     return state;
@@ -241,7 +333,7 @@ export function adjustLore(
   const timestamp = options.nowIso ?? new Date().toISOString();
 
   const nextPlayers = state.players.map((p) =>
-    p.id === playerId ? { ...p, lore: nextLore } : { ...p, inks: [...p.inks] },
+    p.id === playerId ? { ...clonePlayer(p), lore: nextLore } : clonePlayer(p),
   );
 
   const nextLog: LogEntry[] = [
@@ -262,7 +354,27 @@ export function adjustLore(
   let nextStatus = state.status;
   let nextWinnerId = state.winnerId;
 
-  if (nextLore >= state.targetLore && state.status === "active" && !state.continuedAfterVictory) {
+  if (isMagic) {
+    const magicResult = evaluateMagicVictory(state, nextPlayers);
+    if (magicResult.justWon && magicResult.winnerId) {
+      nextStatus = magicResult.status;
+      nextWinnerId = magicResult.winnerId;
+      const winner = nextPlayers.find((p) => p.id === magicResult.winnerId);
+      nextLog.push({
+        id: createId("log", rng),
+        timestamp,
+        turnNumber: state.turnNumber,
+        roundNumber: state.roundNumber,
+        type: "VICTORY_REACHED",
+        playerId: magicResult.winnerId,
+        reason: `${winner?.name ?? ""} won the match`,
+      });
+    }
+  } else if (
+    nextLore >= state.targetLore &&
+    state.status === "active" &&
+    !state.continuedAfterVictory
+  ) {
     nextStatus = "victory";
     nextWinnerId = playerId;
     nextLog.push({
@@ -283,6 +395,213 @@ export function adjustLore(
     roundHistory: upsertRoundSnapshot(state.roundHistory, state.roundNumber, nextPlayers),
     status: nextStatus,
     winnerId: nextWinnerId,
+  };
+
+  return withUndoCheckpoint(state, nextSnapshot);
+}
+
+export function adjustPoison(
+  state: MatchState,
+  playerId: string,
+  delta: number,
+  options: { nowIso?: string; rng?: Rng } = {},
+): MatchState {
+  if (!isMagicMatch(state) || !Number.isInteger(delta) || delta === 0) {
+    return state;
+  }
+
+  const target = state.players.find((p) => p.id === playerId);
+  if (!target) {
+    throw new Error(`Player not found: ${playerId}`);
+  }
+
+  const currentPoison = target.poison ?? 0;
+  const nextPoison = Math.max(0, Math.min(99, currentPoison + delta));
+  const appliedDelta = nextPoison - currentPoison;
+  if (appliedDelta === 0) {
+    return state;
+  }
+
+  const rng = options.rng ?? cryptoRng;
+  const timestamp = options.nowIso ?? new Date().toISOString();
+
+  const nextPlayers = state.players.map((p) =>
+    p.id === playerId ? { ...clonePlayer(p), poison: nextPoison } : clonePlayer(p),
+  );
+
+  const nextLog: LogEntry[] = [
+    ...state.log,
+    {
+      id: createId("log", rng),
+      timestamp,
+      turnNumber: state.turnNumber,
+      roundNumber: state.roundNumber,
+      type: "POISON_CHANGE",
+      playerId,
+      loreDelta: appliedDelta,
+      reason: `${nextPoison}/${MAGIC_POISON_LETHAL}`,
+    },
+  ];
+
+  let nextStatus = state.status;
+  let nextWinnerId = state.winnerId;
+  const magicResult = evaluateMagicVictory(state, nextPlayers);
+  if (magicResult.justWon && magicResult.winnerId) {
+    nextStatus = magicResult.status;
+    nextWinnerId = magicResult.winnerId;
+    const winner = nextPlayers.find((p) => p.id === magicResult.winnerId);
+    nextLog.push({
+      id: createId("log", rng),
+      timestamp,
+      turnNumber: state.turnNumber,
+      roundNumber: state.roundNumber,
+      type: "VICTORY_REACHED",
+      playerId: magicResult.winnerId,
+      reason: `${winner?.name ?? ""} won the match`,
+    });
+  }
+
+  const nextSnapshot: MatchSnapshot = {
+    ...captureSnapshot(state),
+    players: nextPlayers,
+    log: nextLog,
+    status: nextStatus,
+    winnerId: nextWinnerId,
+  };
+
+  return withUndoCheckpoint(state, nextSnapshot);
+}
+
+export function adjustCommanderDamage(
+  state: MatchState,
+  targetPlayerId: string,
+  sourcePlayerId: string,
+  delta: number,
+  options: { alsoAdjustLife?: boolean; nowIso?: string; rng?: Rng } = {},
+): MatchState {
+  if (!isMagicMatch(state) || !Number.isInteger(delta) || delta === 0) {
+    return state;
+  }
+  if (targetPlayerId === sourcePlayerId) {
+    return state;
+  }
+
+  const target = state.players.find((p) => p.id === targetPlayerId);
+  const source = state.players.find((p) => p.id === sourcePlayerId);
+  if (!target || !source) {
+    throw new Error(`Player not found: ${!target ? targetPlayerId : sourcePlayerId}`);
+  }
+
+  const currentDamage = target.commanderDamage?.[sourcePlayerId] ?? 0;
+  const nextDamage = Math.max(0, Math.min(999, currentDamage + delta));
+  const appliedDelta = nextDamage - currentDamage;
+  if (appliedDelta === 0) {
+    return state;
+  }
+
+  const alsoAdjustLife = options.alsoAdjustLife ?? true;
+  const nextLife = alsoAdjustLife
+    ? Math.max(-999, Math.min(9999, target.lore - appliedDelta))
+    : target.lore;
+
+  const rng = options.rng ?? cryptoRng;
+  const timestamp = options.nowIso ?? new Date().toISOString();
+
+  const nextPlayers = state.players.map((p) => {
+    if (p.id !== targetPlayerId) return clonePlayer(p);
+    const cloned = clonePlayer(p);
+    return {
+      ...cloned,
+      lore: nextLife,
+      commanderDamage: {
+        ...(cloned.commanderDamage ?? {}),
+        [sourcePlayerId]: nextDamage,
+      },
+    };
+  });
+
+  const nextLog: LogEntry[] = [
+    ...state.log,
+    {
+      id: createId("log", rng),
+      timestamp,
+      turnNumber: state.turnNumber,
+      roundNumber: state.roundNumber,
+      type: "COMMANDER_DAMAGE",
+      playerId: targetPlayerId,
+      loreDelta: appliedDelta,
+      effectTitle: source.name,
+      reason: `${nextDamage}/${MAGIC_COMMANDER_DAMAGE_LETHAL}`,
+    },
+  ];
+
+  let nextStatus = state.status;
+  let nextWinnerId = state.winnerId;
+  const magicResult = evaluateMagicVictory(state, nextPlayers);
+  if (magicResult.justWon && magicResult.winnerId) {
+    nextStatus = magicResult.status;
+    nextWinnerId = magicResult.winnerId;
+    const winner = nextPlayers.find((p) => p.id === magicResult.winnerId);
+    nextLog.push({
+      id: createId("log", rng),
+      timestamp,
+      turnNumber: state.turnNumber,
+      roundNumber: state.roundNumber,
+      type: "VICTORY_REACHED",
+      playerId: magicResult.winnerId,
+      reason: `${winner?.name ?? ""} won the match`,
+    });
+  }
+
+  const nextSnapshot: MatchSnapshot = {
+    ...captureSnapshot(state),
+    players: nextPlayers,
+    log: nextLog,
+    roundHistory: upsertRoundSnapshot(state.roundHistory, state.roundNumber, nextPlayers),
+    status: nextStatus,
+    winnerId: nextWinnerId,
+  };
+
+  return withUndoCheckpoint(state, nextSnapshot);
+}
+
+export function toggleMonarch(
+  state: MatchState,
+  playerId: string,
+  options: { nowIso?: string; rng?: Rng } = {},
+): MatchState {
+  if (!isMagicMatch(state)) {
+    return state;
+  }
+  const target = state.players.find((p) => p.id === playerId);
+  if (!target) {
+    throw new Error(`Player not found: ${playerId}`);
+  }
+
+  const willBeMonarch = !target.isMonarch;
+  const rng = options.rng ?? cryptoRng;
+  const timestamp = options.nowIso ?? new Date().toISOString();
+
+  const nextPlayers = state.players.map((p) => ({
+    ...clonePlayer(p),
+    isMonarch: p.id === playerId ? willBeMonarch : false,
+  }));
+
+  const nextSnapshot: MatchSnapshot = {
+    ...captureSnapshot(state),
+    players: nextPlayers,
+    log: [
+      ...state.log,
+      {
+        id: createId("log", rng),
+        timestamp,
+        turnNumber: state.turnNumber,
+        roundNumber: state.roundNumber,
+        type: "MONARCH_CHANGED",
+        playerId,
+        reason: willBeMonarch ? `${target.name}` : undefined,
+      },
+    ],
   };
 
   return withUndoCheckpoint(state, nextSnapshot);
@@ -399,7 +718,8 @@ export function triggerReminderEffect(
     effect.targetPlayerId,
   );
 
-  let nextPlayers = state.players.map((p) => ({ ...p, inks: [...p.inks] }));
+  const isMagic = isMagicMatch(state);
+  let nextPlayers = state.players.map(clonePlayer);
   const newLogs: LogEntry[] = [];
   let nextStatus = state.status;
   let nextWinnerId = state.winnerId;
@@ -408,7 +728,9 @@ export function triggerReminderEffect(
     for (const pid of affectedIds) {
       const player = nextPlayers.find((p) => p.id === pid);
       if (!player) continue;
-      const nextLore = Math.max(0, player.lore + effect.loreDelta);
+      const nextLore = isMagic
+        ? Math.max(-999, Math.min(9999, player.lore + effect.loreDelta))
+        : Math.max(0, player.lore + effect.loreDelta);
       const appliedDelta = nextLore - player.lore;
       nextPlayers = nextPlayers.map((p) => (p.id === pid ? { ...p, lore: nextLore } : p));
       newLogs.push({
@@ -423,7 +745,12 @@ export function triggerReminderEffect(
         reason: effect.description || undefined,
       });
 
-      if (nextLore >= state.targetLore && nextStatus === "active" && !state.continuedAfterVictory) {
+      if (
+        !isMagic &&
+        nextLore >= state.targetLore &&
+        nextStatus === "active" &&
+        !state.continuedAfterVictory
+      ) {
         nextStatus = "victory";
         nextWinnerId = pid;
         newLogs.push({
@@ -434,6 +761,27 @@ export function triggerReminderEffect(
           type: "VICTORY_REACHED",
           playerId: pid,
           reason: `${player.name} reached ${nextLore} Lore`,
+        });
+      }
+    }
+
+    if (isMagic) {
+      const magicResult = evaluateMagicVictory(
+        { ...state, status: nextStatus, winnerId: nextWinnerId },
+        nextPlayers,
+      );
+      if (magicResult.justWon && magicResult.winnerId) {
+        nextStatus = magicResult.status;
+        nextWinnerId = magicResult.winnerId;
+        const winner = nextPlayers.find((p) => p.id === magicResult.winnerId);
+        newLogs.push({
+          id: createId("log", rng),
+          timestamp,
+          turnNumber: state.turnNumber,
+          roundNumber: state.roundNumber,
+          type: "VICTORY_REACHED",
+          playerId: magicResult.winnerId,
+          reason: `${winner?.name ?? ""} won the match`,
         });
       }
     }
@@ -569,7 +917,8 @@ function finalizeTurnAdvance(
   }
 
   const triggers = state.pendingTransition?.triggers ?? [];
-  let nextPlayers = state.players.map((p) => ({ ...p, inks: [...p.inks] }));
+  const isMagic = isMagicMatch(state);
+  let nextPlayers = state.players.map(clonePlayer);
   const newLogs: LogEntry[] = [];
   const banishedIds = new Set<string>();
   let nextStatus = state.status;
@@ -604,7 +953,9 @@ function finalizeTurnAdvance(
         for (const pid of trigger.affectedPlayerIds) {
           const player = nextPlayers.find((p) => p.id === pid);
           if (!player) continue;
-          const nextLore = Math.max(0, player.lore + trigger.loreDelta);
+          const nextLore = isMagic
+            ? Math.max(-999, Math.min(9999, player.lore + trigger.loreDelta))
+            : Math.max(0, player.lore + trigger.loreDelta);
           const appliedDelta = nextLore - player.lore;
           nextPlayers = nextPlayers.map((p) => (p.id === pid ? { ...p, lore: nextLore } : p));
           newLogs.push({
@@ -620,6 +971,7 @@ function finalizeTurnAdvance(
           });
 
           if (
+            !isMagic &&
             nextLore >= state.targetLore &&
             nextStatus === "active" &&
             !state.continuedAfterVictory
@@ -634,6 +986,27 @@ function finalizeTurnAdvance(
               type: "VICTORY_REACHED",
               playerId: pid,
               reason: `${player.name} reached ${nextLore} Lore`,
+            });
+          }
+        }
+
+        if (isMagic) {
+          const magicResult = evaluateMagicVictory(
+            { ...state, status: nextStatus, winnerId: nextWinnerId },
+            nextPlayers,
+          );
+          if (magicResult.justWon && magicResult.winnerId) {
+            nextStatus = magicResult.status;
+            nextWinnerId = magicResult.winnerId;
+            const winner = nextPlayers.find((p) => p.id === magicResult.winnerId);
+            newLogs.push({
+              id: createId("log", rng),
+              timestamp,
+              turnNumber: logTurn,
+              roundNumber: logRound,
+              type: "VICTORY_REACHED",
+              playerId: magicResult.winnerId,
+              reason: `${winner?.name ?? ""} won the match`,
             });
           }
         }
@@ -721,11 +1094,25 @@ export function beginTurnTransition(
   options: { nowIso?: string; rng?: Rng } = {},
 ): { state: MatchState; hasPendingTriggers: boolean } {
   const outgoingPlayer = getActivePlayer(state);
-  const incomingPlayerIndex = getNextTurnPlayerIndex(
+  const direction = state.turnDirection ?? "clockwise";
+  let incomingPlayerIndex = getNextTurnPlayerIndex(
     state.activePlayerIndex,
     state.players.length,
-    state.turnDirection ?? "clockwise",
+    direction,
   );
+  if (isMagicMatch(state)) {
+    for (let step = 0; step < state.players.length; step++) {
+      const candidate = state.players[incomingPlayerIndex];
+      if (candidate && !isPlayerEliminated(state, candidate)) {
+        break;
+      }
+      incomingPlayerIndex = getNextTurnPlayerIndex(
+        incomingPlayerIndex,
+        state.players.length,
+        direction,
+      );
+    }
+  }
   const incomingPlayer = state.players[incomingPlayerIndex];
   if (!incomingPlayer) {
     throw new Error(`Invalid incomingPlayerIndex: ${incomingPlayerIndex}`);
@@ -854,7 +1241,13 @@ export function finishMatch(
   const rng = options.rng ?? cryptoRng;
   const timestamp = options.nowIso ?? new Date().toISOString();
 
-  const sortedByLore = [...state.players].sort((a, b) => b.lore - a.lore);
+  const candidates = isMagicMatch(state)
+    ? (() => {
+        const alive = state.players.filter((p) => !isPlayerEliminated(state, p));
+        return alive.length > 0 ? alive : state.players;
+      })()
+    : state.players;
+  const sortedByLore = [...candidates].sort((a, b) => b.lore - a.lore);
   const resolvedWinnerId = state.winnerId ?? sortedByLore[0]?.id ?? null;
 
   const nextSnapshot: MatchSnapshot = {

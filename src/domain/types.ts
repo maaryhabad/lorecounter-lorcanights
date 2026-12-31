@@ -1,3 +1,7 @@
+export type GameType = "lorcana" | "magic";
+
+export type MagicFormat = "standard" | "commander" | "brawl" | "two_headed_giant" | "custom";
+
 export type InkColor = "amber" | "amethyst" | "emerald" | "ruby" | "sapphire" | "steel";
 
 export const ALL_INKS: readonly InkColor[] = [
@@ -7,6 +11,17 @@ export const ALL_INKS: readonly InkColor[] = [
   "ruby",
   "sapphire",
   "steel",
+] as const;
+
+export type ManaColor = "white" | "blue" | "black" | "red" | "green" | "colorless";
+
+export const ALL_MANA_COLORS: readonly ManaColor[] = [
+  "white",
+  "blue",
+  "black",
+  "red",
+  "green",
+  "colorless",
 ] as const;
 
 export type MatchMode = "single_device" | "multi_device";
@@ -126,6 +141,7 @@ export interface PlayerConfig {
   id?: string;
   name: string;
   inks: InkColor[];
+  manaColors?: ManaColor[];
   rotation?: SeatRotation;
   groupPlayerId?: string | null;
   deckId?: string | null;
@@ -137,7 +153,11 @@ export interface Player {
   id: string;
   name: string;
   inks: InkColor[];
+  manaColors?: ManaColor[];
   lore: number;
+  poison?: number;
+  commanderDamage?: Record<string, number>;
+  isMonarch?: boolean;
   seatOrder: number;
   rotation: SeatRotation;
   groupPlayerId?: string | null;
@@ -205,6 +225,9 @@ export interface PendingTurnTransition {
 export type LogEntryType =
   | "MATCH_STARTED"
   | "LORE_CHANGE"
+  | "POISON_CHANGE"
+  | "COMMANDER_DAMAGE"
+  | "MONARCH_CHANGED"
   | "TURN_CHANGED"
   | "EFFECT_ATTACHED"
   | "EFFECT_TRIGGERED"
@@ -271,6 +294,10 @@ export interface MatchSnapshot {
 
 export interface MatchState extends MatchSnapshot {
   id: string;
+  gameType?: GameType;
+  magicFormat?: MagicFormat | null;
+  startingLife?: number;
+  commanderDamageEnabled?: boolean;
   mode: MatchMode;
   targetLore: number;
   startedAt: string;
@@ -282,6 +309,10 @@ export interface MatchState extends MatchSnapshot {
 
 export interface MatchConfig {
   id?: string;
+  gameType?: GameType;
+  magicFormat?: MagicFormat | null;
+  startingLife?: number;
+  commanderDamageEnabled?: boolean;
   mode?: MatchMode;
   players: PlayerConfig[];
   targetLore?: number;

@@ -1,6 +1,7 @@
-import { Camera, Plus, Search, Sparkles, X } from "lucide-react";
+import { Camera, Flame, Plus, Search, Sparkles, X } from "lucide-react";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isMagicMatch } from "../../domain/engine.ts";
 import { searchCatalog } from "../../domain/search.ts";
 import type {
   CardEffectTemplate,
@@ -19,6 +20,109 @@ const CardScannerPanel = lazy(() =>
 );
 
 const CARD_TYPES: readonly CardType[] = ["Location", "Character", "Action", "Item"];
+
+interface MagicQuickEffect {
+  id: string;
+  title: string;
+  summaryPt: string;
+  summaryEn: string;
+  triggerPhase: TriggerPhase;
+  durationType: DurationType;
+  targetScope: TargetScope;
+  effectKind: EffectKind;
+  loreDelta: number;
+}
+
+const MAGIC_QUICK_EFFECTS: readonly MagicQuickEffect[] = [
+  {
+    id: "mtg-phyrexian-arena",
+    title: "Phyrexian Arena",
+    summaryPt: "Manutenção: compre 1 carta e perca 1 de vida.",
+    summaryEn: "Upkeep: draw 1 card and lose 1 life.",
+    triggerPhase: "START_OF_TURN",
+    durationType: "PERSISTENT",
+    targetScope: "OWNER",
+    effectKind: "LORE_LOSS",
+    loreDelta: -1,
+  },
+  {
+    id: "mtg-bitterblossom",
+    title: "Bitterblossom",
+    summaryPt: "Manutenção: perca 1 de vida e crie uma ficha Fada 1/1.",
+    summaryEn: "Upkeep: lose 1 life and create a 1/1 Faerie token.",
+    triggerPhase: "START_OF_TURN",
+    durationType: "PERSISTENT",
+    targetScope: "OWNER",
+    effectKind: "LORE_LOSS",
+    loreDelta: -1,
+  },
+  {
+    id: "mtg-sheoldred-gain",
+    title: "Sheoldred, the Apocalypse",
+    summaryPt: "Sempre que comprar uma carta, ganhe 2 de vida.",
+    summaryEn: "Whenever you draw a card, gain 2 life.",
+    triggerPhase: "ON_EVENT",
+    durationType: "EVENT_REMINDER",
+    targetScope: "OWNER",
+    effectKind: "LORE_GAIN",
+    loreDelta: 2,
+  },
+  {
+    id: "mtg-rhystic-study",
+    title: "Rhystic Study",
+    summaryPt: "Oponente conjura mágica: paga {1} ou você compra 1 carta.",
+    summaryEn: "Opponent casts a spell: pay {1} or you draw a card.",
+    triggerPhase: "ON_EVENT",
+    durationType: "EVENT_REMINDER",
+    targetScope: "ALL_OPPONENTS",
+    effectKind: "REMINDER",
+    loreDelta: 0,
+  },
+  {
+    id: "mtg-smothering-tithe",
+    title: "Smothering Tithe",
+    summaryPt: "Oponente compra carta: paga {2} ou você cria 1 Tesouro.",
+    summaryEn: "Opponent draws a card: pay {2} or you create a Treasure.",
+    triggerPhase: "ON_EVENT",
+    durationType: "EVENT_REMINDER",
+    targetScope: "ALL_OPPONENTS",
+    effectKind: "REMINDER",
+    loreDelta: 0,
+  },
+  {
+    id: "mtg-sulfuric-vortex",
+    title: "Sulfuric Vortex",
+    summaryPt: "Manutenção: causa 2 de dano; jogadores não podem ganhar vida.",
+    summaryEn: "Upkeep: deals 2 damage; players can't gain life.",
+    triggerPhase: "START_OF_TURN",
+    durationType: "PERSISTENT",
+    targetScope: "OWNER",
+    effectKind: "LORE_LOSS",
+    loreDelta: -2,
+  },
+  {
+    id: "mtg-soul-warden",
+    title: "Soul Warden",
+    summaryPt: "Outra criatura entra em campo: ganhe 1 de vida.",
+    summaryEn: "Another creature enters: gain 1 life.",
+    triggerPhase: "ON_EVENT",
+    durationType: "EVENT_REMINDER",
+    targetScope: "OWNER",
+    effectKind: "LORE_GAIN",
+    loreDelta: 1,
+  },
+  {
+    id: "mtg-one-ring",
+    title: "The One Ring",
+    summaryPt: "Manutenção: perca 1 de vida por cada marcador de fardo.",
+    summaryEn: "Upkeep: lose 1 life for each burden counter.",
+    triggerPhase: "START_OF_TURN",
+    durationType: "PERSISTENT",
+    targetScope: "OWNER",
+    effectKind: "LORE_LOSS",
+    loreDelta: -1,
+  },
+];
 
 export function EffectPickerModal() {
   const { t, i18n } = useTranslation();
@@ -43,6 +147,7 @@ export function EffectPickerModal() {
   const [customLoreDelta, setCustomLoreDelta] = useState<number>(1);
 
   const isPt = i18n.language !== "en";
+  const isMagic = match ? isMagicMatch(match) : false;
 
   const results = useMemo(
     () =>
@@ -58,6 +163,21 @@ export function EffectPickerModal() {
 
   const owner = match.players.find((p) => p.id === playerId);
   if (!owner) return null;
+
+  const handleAttachMagicQuick = (item: MagicQuickEffect) => {
+    attachEffectToMatch({
+      cardId: item.id,
+      title: item.title,
+      description: isPt ? item.summaryPt : item.summaryEn,
+      sourcePlayerId: owner.id,
+      targetScope: item.targetScope,
+      targetPlayerId: null,
+      triggerPhase: item.triggerPhase,
+      durationType: item.durationType,
+      effectKind: item.effectKind,
+      loreDelta: item.loreDelta,
+    });
+  };
 
   const handleAttachTemplate = (card: CatalogCard, tpl: CardEffectTemplate) => {
     const localizedTitle = isPt && card.namePt ? card.namePt : card.nameEn;
@@ -124,6 +244,8 @@ export function EffectPickerModal() {
     setCustomDesc("");
   };
 
+  const activeTab = isMagic && tab === "camera" ? "catalog" : tab;
+
   return (
     <div
       role="dialog"
@@ -151,42 +273,52 @@ export function EffectPickerModal() {
         </div>
 
         {/* Tabs */}
-        <div className="mt-3 grid grid-cols-3 gap-2" role="tablist">
+        <div
+          className={`mt-3 grid gap-2 ${isMagic ? "grid-cols-2" : "grid-cols-3"}`}
+          role="tablist"
+        >
           <button
             type="button"
             role="tab"
-            aria-selected={tab === "catalog"}
+            aria-selected={activeTab === "catalog"}
             onClick={() => setTab("catalog")}
-            className={`min-h-12 rounded-xl px-2 text-xs font-semibold transition sm:text-sm ${
-              tab === "catalog"
-                ? "bg-amber-500 text-slate-950"
-                : "border border-white/10 bg-[#0d111a] text-slate-300"
-            }`}
-          >
-            {t("effects.tabCatalog")}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "camera"}
-            onClick={() => setTab("camera")}
             className={`inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition sm:text-sm ${
-              tab === "camera"
-                ? "bg-amber-500 text-slate-950"
+              activeTab === "catalog"
+                ? isMagic
+                  ? "bg-rose-500 text-white"
+                  : "bg-amber-500 text-slate-950"
                 : "border border-white/10 bg-[#0d111a] text-slate-300"
             }`}
           >
-            <Camera className="h-4 w-4" />
-            {t("effects.tabCamera")}
+            {isMagic && <Flame className="h-4 w-4" />}
+            {isMagic ? t("magic.quickTriggersTab") : t("effects.tabCatalog")}
           </button>
+          {!isMagic && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "camera"}
+              onClick={() => setTab("camera")}
+              className={`inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition sm:text-sm ${
+                activeTab === "camera"
+                  ? "bg-amber-500 text-slate-950"
+                  : "border border-white/10 bg-[#0d111a] text-slate-300"
+              }`}
+            >
+              <Camera className="h-4 w-4" />
+              {t("effects.tabCamera")}
+            </button>
+          )}
           <button
             type="button"
             role="tab"
-            aria-selected={tab === "custom"}
+            aria-selected={activeTab === "custom"}
             onClick={() => setTab("custom")}
             className={`min-h-12 rounded-xl px-2 text-xs font-semibold transition sm:text-sm ${
-              tab === "custom"
-                ? "bg-amber-500 text-slate-950"
+              activeTab === "custom"
+                ? isMagic
+                  ? "bg-rose-500 text-white"
+                  : "bg-amber-500 text-slate-950"
                 : "border border-white/10 bg-[#0d111a] text-slate-300"
             }`}
           >
@@ -194,7 +326,7 @@ export function EffectPickerModal() {
           </button>
         </div>
 
-        {tab === "camera" ? (
+        {activeTab === "camera" ? (
           <Suspense
             fallback={
               <div className="py-10 text-center text-xs text-slate-400">
@@ -207,7 +339,45 @@ export function EffectPickerModal() {
               onAttachGeneric={handleAttachGenericCard}
             />
           </Suspense>
-        ) : tab === "catalog" ? (
+        ) : activeTab === "catalog" && isMagic ? (
+          <div className="mt-3 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+            {MAGIC_QUICK_EFFECTS.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0b0f17] p-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-100">{item.title}</span>
+                    {item.loreDelta !== 0 && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold ${
+                          item.loreDelta > 0
+                            ? "bg-emerald-500/20 text-emerald-200"
+                            : "bg-rose-500/20 text-rose-200"
+                        }`}
+                      >
+                        {item.loreDelta > 0 ? `+${item.loreDelta}` : item.loreDelta}{" "}
+                        {t("magic.lifeUnit")}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    {isPt ? item.summaryPt : item.summaryEn}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleAttachMagicQuick(item)}
+                  className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg border border-rose-400/45 bg-rose-500/15 px-3 text-xs font-semibold text-rose-100 transition hover:bg-rose-500/25"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t("effects.attachTemplate")}
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : activeTab === "catalog" ? (
           <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
             {/* Search Input */}
             <div className="relative">
@@ -466,7 +636,7 @@ export function EffectPickerModal() {
                   htmlFor="custom-lore-delta"
                   className="block text-xs font-semibold text-slate-300"
                 >
-                  {t("effects.loreDelta")}
+                  {isMagic ? t("magic.lifeDelta") : t("effects.loreDelta")}
                 </label>
                 <input
                   id="custom-lore-delta"

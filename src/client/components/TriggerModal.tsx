@@ -1,6 +1,7 @@
 import { BellRing, Check, CheckCheck, SkipForward, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isMagicMatch } from "../../domain/engine.ts";
 import type { TriggerResolutionAction } from "../../domain/types.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 
@@ -119,7 +120,8 @@ export function TriggerModal() {
                           : "bg-rose-500/20 text-rose-200"
                       }`}
                     >
-                      {trig.loreDelta > 0 ? `+${trig.loreDelta}` : trig.loreDelta} Lore
+                      {trig.loreDelta > 0 ? `+${trig.loreDelta}` : trig.loreDelta}{" "}
+                      {isMagicMatch(match) ? t("magic.lifeUnit") : "Lore"}
                     </span>
                   )}
                 </div>

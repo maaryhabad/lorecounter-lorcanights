@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  adjustCommanderDamage,
   adjustLore,
+  adjustPoison,
   attachEffect,
   beginTurnTransition,
   cancelPendingTransition,
@@ -20,6 +22,7 @@ import {
   startTimer,
   swapMatchSeats,
   tickTimer,
+  toggleMonarch,
   triggerReminderEffect,
   undo,
   updateMatchTimer,
@@ -336,6 +339,26 @@ export class MatchRoom extends DurableObject<Env> {
         case "ADJUST_LORE": {
           next = adjustLore(current, action.playerId, action.delta, { reason: action.reason });
           eventCue = next.status === "victory" && current.status !== "victory" ? "victory" : "lore";
+          break;
+        }
+        case "ADJUST_POISON": {
+          next = adjustPoison(current, action.playerId, action.delta);
+          eventCue = next.status === "victory" && current.status !== "victory" ? "victory" : "lore";
+          break;
+        }
+        case "ADJUST_COMMANDER_DAMAGE": {
+          next = adjustCommanderDamage(
+            current,
+            action.targetPlayerId,
+            action.sourcePlayerId,
+            action.delta,
+            { alsoAdjustLife: action.alsoAdjustLife },
+          );
+          eventCue = next.status === "victory" && current.status !== "victory" ? "victory" : "lore";
+          break;
+        }
+        case "TOGGLE_MONARCH": {
+          next = toggleMonarch(current, action.playerId);
           break;
         }
         case "ATTACH_EFFECT": {

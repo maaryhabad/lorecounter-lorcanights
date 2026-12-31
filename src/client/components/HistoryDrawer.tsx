@@ -1,6 +1,6 @@
 import { Redo2, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { canRedo, canUndo } from "../../domain/engine.ts";
+import { canRedo, canUndo, isMagicMatch } from "../../domain/engine.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 
 export function HistoryDrawer() {
@@ -13,6 +13,7 @@ export function HistoryDrawer() {
 
   if (!match || !open) return null;
 
+  const isMagic = isMagicMatch(match);
   const reversed = [...match.log].reverse();
 
   return (
@@ -68,7 +69,13 @@ export function HistoryDrawer() {
                 entry.loreDelta !== undefined
                   ? `${entry.loreDelta > 0 ? "+" : ""}${entry.loreDelta}`
                   : "";
-              const label = t(`history.events.${entry.type}`, {
+              const eventKey =
+                isMagic && entry.type === "LORE_CHANGE"
+                  ? "history.events.LIFE_CHANGE"
+                  : isMagic && entry.type === "VICTORY_REACHED"
+                    ? "history.events.MAGIC_VICTORY"
+                    : `history.events.${entry.type}`;
+              const label = t(eventKey, {
                 player: playerName,
                 delta: deltaFormatted,
                 effect: entry.effectTitle ?? "",

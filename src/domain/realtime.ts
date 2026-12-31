@@ -10,8 +10,24 @@ export const roomActionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("ADJUST_LORE"),
     playerId: z.string().min(1),
-    delta: z.number().int().min(-20).max(20),
+    delta: z.number().int().min(-100).max(100),
     reason: z.string().max(120).optional(),
+  }),
+  z.object({
+    type: z.literal("ADJUST_POISON"),
+    playerId: z.string().min(1),
+    delta: z.number().int().min(-20).max(20),
+  }),
+  z.object({
+    type: z.literal("ADJUST_COMMANDER_DAMAGE"),
+    targetPlayerId: z.string().min(1),
+    sourcePlayerId: z.string().min(1),
+    delta: z.number().int().min(-50).max(50),
+    alsoAdjustLife: z.boolean().optional().default(true),
+  }),
+  z.object({
+    type: z.literal("TOGGLE_MONARCH"),
+    playerId: z.string().min(1),
   }),
   z.object({
     type: z.literal("ATTACH_EFFECT"),

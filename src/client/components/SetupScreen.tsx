@@ -5,6 +5,7 @@ import {
   Clock,
   CloudOff,
   Dices,
+  Flame,
   FolderHeart,
   HelpCircle,
   Layers,
@@ -15,6 +16,7 @@ import {
   Shuffle,
   Smartphone,
   Sparkles,
+  Swords,
   User,
   Users,
   X,
@@ -23,6 +25,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ALL_INKS,
+  ALL_MANA_COLORS,
+  MAGIC_LIFE_PRESETS,
   rollDie,
   selectFirstPlayerIndex,
   shuffleArray,
@@ -30,11 +34,20 @@ import {
   TARGET_LORE_PRESETS,
   TIMER_PRESETS_SECONDS,
 } from "../../domain/index.ts";
-import type { InkColor, MatchMode, TableShape, TurnDirection } from "../../domain/types.ts";
+import type {
+  GameType,
+  InkColor,
+  MagicFormat,
+  ManaColor,
+  MatchMode,
+  TableShape,
+  TurnDirection,
+} from "../../domain/types.ts";
 import { AdSlot } from "../ads/AdSlot.tsx";
 import { useAuthStore } from "../store/authStore.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
+import { MANA_THEMES } from "../styles/mana.ts";
 import { TableSeatingModal } from "./TableSeatingModal.tsx";
 import { TutorialModal } from "./TutorialModal.tsx";
 
@@ -42,6 +55,7 @@ interface DraftPlayer {
   id: string;
   name: string;
   inks: InkColor[];
+  manaColors: ManaColor[];
   groupPlayerId?: string | null;
   deckId?: string | null;
   deckName?: string | null;
@@ -49,12 +63,24 @@ interface DraftPlayer {
 }
 
 const INITIAL_DRAFT_PLAYERS: DraftPlayer[] = [
-  { id: "draft-1", name: "Jogador 1", inks: ["amethyst", "ruby"] },
-  { id: "draft-2", name: "Jogador 2", inks: ["amber", "steel"] },
-  { id: "draft-3", name: "Jogador 3", inks: ["emerald", "sapphire"] },
-  { id: "draft-4", name: "Jogador 4", inks: ["ruby", "sapphire"] },
-  { id: "draft-5", name: "Jogador 5", inks: ["amber", "emerald"] },
+  { id: "draft-1", name: "Jogador 1", inks: ["amethyst", "ruby"], manaColors: ["red", "black"] },
+  { id: "draft-2", name: "Jogador 2", inks: ["amber", "steel"], manaColors: ["white", "blue"] },
+  {
+    id: "draft-3",
+    name: "Jogador 3",
+    inks: ["emerald", "sapphire"],
+    manaColors: ["green", "blue"],
+  },
+  { id: "draft-4", name: "Jogador 4", inks: ["ruby", "sapphire"], manaColors: ["red", "green"] },
+  { id: "draft-5", name: "Jogador 5", inks: ["amber", "emerald"], manaColors: ["white", "black"] },
 ];
+
+const MAGIC_FORMAT_BY_LIFE: Record<number, MagicFormat> = {
+  20: "standard",
+  25: "brawl",
+  30: "two_headed_giant",
+  40: "commander",
+};
 
 export function SetupScreen() {
   const { t } = useTranslation();
@@ -80,6 +106,11 @@ export function SetupScreen() {
   const setContactsModalOpen = useAuthStore((s) => s.setContactsModalOpen);
   const setMyDecksModalOpen = useAuthStore((s) => s.setMyDecksModalOpen);
 
+  const [gameType, setGameType] = useState<GameType>("lorcana");
+  const [magicFormat, setMagicFormat] = useState<MagicFormat>("standard");
+  const [startingLife, setStartingLife] = useState<number>(20);
+  const [commanderDamageEnabled, setCommanderDamageEnabled] = useState<boolean>(false);
+
   const [mode, setMode] = useState<MatchMode>("single_device");
   const [joinRoomCode, setJoinRoomCode] = useState("");
   const [joiningRoom, setJoiningRoom] = useState(false);
@@ -97,6 +128,8 @@ export function SetupScreen() {
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(false);
   const [drawnLabel, setDrawnLabel] = useState<string | null>(null);
   const [dieRoll, setDieRoll] = useState<number | null>(null);
+
+  const isMagic = gameType === "magic";
 
   useEffect(() => {
     if (!pendingGroupDraft) return;
@@ -124,11 +157,34 @@ export function SetupScreen() {
 
   const activePlayers = draftPlayers.slice(0, playerCount);
 
+  const handleSelectGameType = (nextType: GameType) => {
+    setGameType(nextType);
+    setCustomLoreMode(false);
+    if (nextType === "magic" && playerCount >= 3 && magicFormat === "standard") {
+      setMagicFormat("commander");
+      setStartingLife(40);
+      setCommanderDamageEnabled(true);
+    }
+  };
+
   const handlePlayerCountChange = (count: number) => {
     setPlayerCount(count);
     if (startingIndex >= count) {
       setStartingIndex(0);
     }
+    if (isMagic && count >= 3 && magicFormat === "standard" && !customLoreMode) {
+      setMagicFormat("commander");
+      setStartingLife(40);
+      setCommanderDamageEnabled(true);
+    }
+  };
+
+  const handleSelectMagicLifePreset = (life: number) => {
+    const fmt = MAGIC_FORMAT_BY_LIFE[life] ?? "custom";
+    setCustomLoreMode(false);
+    setStartingLife(life);
+    setMagicFormat(fmt);
+    setCommanderDamageEnabled(fmt === "commander");
   };
 
   const handleNameChange = (index: number, value: string) => {
@@ -147,6 +203,18 @@ export function SetupScreen() {
           return { ...p, inks: secondInk ? [secondInk, ink] : [ink] };
         }
         return { ...p, inks: [...p.inks, ink] };
+      }),
+    );
+  };
+
+  const handleToggleMana = (playerIdx: number, color: ManaColor) => {
+    setDraftPlayers((prev) =>
+      prev.map((p, idx) => {
+        if (idx !== playerIdx) return p;
+        if (p.manaColors.includes(color)) {
+          return { ...p, manaColors: p.manaColors.filter((c) => c !== color) };
+        }
+        return { ...p, manaColors: [...p.manaColors, color] };
       }),
     );
   };
@@ -200,15 +268,25 @@ export function SetupScreen() {
     const cleanedPlayers = activePlayers.map((p, idx) => ({
       name: p.name.trim() || t("setup.playerPlaceholder", { index: idx + 1 }),
       inks: p.inks,
+      ...(isMagic ? { manaColors: p.manaColors } : {}),
       groupPlayerId: p.groupPlayerId ?? null,
       deckId: p.deckId ?? null,
       deckName: p.deckName ?? null,
       deckNickname: p.deckNickname ?? null,
     }));
+    const clampedStartingLife = Math.max(1, Math.min(200, startingLife || 20));
     return {
+      gameType,
+      ...(isMagic
+        ? {
+            magicFormat: customLoreMode ? ("custom" as MagicFormat) : magicFormat,
+            startingLife: clampedStartingLife,
+            commanderDamageEnabled,
+          }
+        : {}),
       mode,
       players: cleanedPlayers,
-      targetLore: Math.max(1, Math.min(200, targetLore || 20)),
+      targetLore: isMagic ? clampedStartingLife : Math.max(1, Math.min(200, targetLore || 20)),
       startingPlayerIndex: startingIndex,
       turnDirection,
       tableShape,
@@ -272,7 +350,9 @@ export function SetupScreen() {
               <h1 className="font-display text-2xl font-bold tracking-wide text-amber-200 sm:text-3xl">
                 {t("app.title")}
               </h1>
-              <p className="text-xs text-slate-400 sm:text-sm">{t("app.subtitle")}</p>
+              <p className="text-xs text-slate-400 sm:text-sm">
+                {isMagic ? t("magic.subtitle") : t("app.subtitle")}
+              </p>
             </div>
           </div>
 
@@ -352,6 +432,55 @@ export function SetupScreen() {
             </button>
           </div>
         </header>
+
+        {/* Game Selector: Lorcana vs Magic */}
+        <section className="space-y-3" aria-labelledby="game-type-heading">
+          <h2
+            id="game-type-heading"
+            className="text-xs font-semibold uppercase tracking-widest text-slate-400"
+          >
+            {t("magic.gameSelectTitle")}
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="game-type-lorcana"
+              aria-pressed={!isMagic}
+              onClick={() => handleSelectGameType("lorcana")}
+              className={`surface-vellum rounded-2xl border p-4 text-left transition ${
+                !isMagic
+                  ? "border-amber-400/75 bg-amber-500/[0.08] shadow-sm"
+                  : "border-white/10 opacity-75 hover:border-white/25"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 text-amber-200">
+                <Sparkles className="h-5 w-5" />
+                <span className="font-display font-bold">{t("magic.lorcanaName")}</span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                {t("magic.lorcanaDesc")}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              data-testid="game-type-magic"
+              aria-pressed={isMagic}
+              onClick={() => handleSelectGameType("magic")}
+              className={`surface-vellum rounded-2xl border p-4 text-left transition ${
+                isMagic
+                  ? "border-rose-400/75 bg-rose-500/[0.09] shadow-sm"
+                  : "border-white/10 opacity-75 hover:border-white/25"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 text-rose-200">
+                <Flame className="h-5 w-5 text-rose-400" />
+                <span className="font-display font-bold">{t("magic.magicName")}</span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-300">{t("magic.magicDesc")}</p>
+            </button>
+          </div>
+        </section>
 
         {/* Prominent Login / Account Hero Card */}
         <section
@@ -676,32 +805,60 @@ export function SetupScreen() {
                     </div>
                   )}
 
-                  {/* Ink Selector */}
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-[11px] font-medium text-slate-400">
-                      {t("setup.inksLabel")}:
-                    </span>
-                    {ALL_INKS.map((ink) => {
-                      const active = player.inks.includes(ink);
-                      const theme = INK_THEMES[ink];
-                      return (
-                        <button
-                          key={ink}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => handleToggleInk(index, ink)}
-                          className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
-                            active
-                              ? theme.badgeClass
-                              : "border-white/10 bg-[#121622] text-slate-400 hover:border-white/20 hover:text-slate-200"
-                          }`}
-                        >
-                          <span className={`h-2.5 w-2.5 rounded-full ${theme.dotClass}`} />
-                          {t(`inks.${ink}`)}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {/* Ink or Mana Selector */}
+                  {isMagic ? (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[11px] font-medium text-slate-400">
+                        {t("magic.manaLabel")}:
+                      </span>
+                      {ALL_MANA_COLORS.map((color) => {
+                        const active = player.manaColors.includes(color);
+                        const theme = MANA_THEMES[color];
+                        return (
+                          <button
+                            key={color}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => handleToggleMana(index, color)}
+                            className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                              active
+                                ? theme.badgeClass
+                                : "border-white/10 bg-[#121622] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                            }`}
+                          >
+                            <span className={`h-2.5 w-2.5 rounded-full ${theme.dotClass}`} />
+                            {t(`magic.mana.${color}`)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[11px] font-medium text-slate-400">
+                        {t("setup.inksLabel")}:
+                      </span>
+                      {ALL_INKS.map((ink) => {
+                        const active = player.inks.includes(ink);
+                        const theme = INK_THEMES[ink];
+                        return (
+                          <button
+                            key={ink}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => handleToggleInk(index, ink)}
+                            className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                              active
+                                ? theme.badgeClass
+                                : "border-white/10 bg-[#121622] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                            }`}
+                          >
+                            <span className={`h-2.5 w-2.5 rounded-full ${theme.dotClass}`} />
+                            {t(`inks.${ink}`)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -741,57 +898,128 @@ export function SetupScreen() {
           </div>
         </section>
 
-        {/* Lore Goal & Tournament Timer */}
+        {/* Lore Goal / Magic Starting Life & Tournament Timer */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="surface-vellum space-y-3 rounded-2xl border border-white/10 p-4">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-              {t("setup.targetLore")}
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {TARGET_LORE_PRESETS.map((preset) => {
-                const selected = !customLoreMode && targetLore === preset;
-                return (
+            <div className="flex items-center gap-2">
+              {isMagic && <Swords className="h-4 w-4 text-rose-400" />}
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                {isMagic ? t("magic.startingLife") : t("setup.targetLore")}
+              </h2>
+            </div>
+            {isMagic ? (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {MAGIC_LIFE_PRESETS.map((life) => {
+                    const fmt = MAGIC_FORMAT_BY_LIFE[life] ?? "custom";
+                    const selected = !customLoreMode && startingLife === life;
+                    return (
+                      <button
+                        key={life}
+                        type="button"
+                        data-testid={`magic-life-${life}`}
+                        aria-pressed={selected}
+                        onClick={() => handleSelectMagicLifePreset(life)}
+                        className={`flex min-h-12 flex-col items-center justify-center rounded-xl px-3 py-1.5 transition ${
+                          selected
+                            ? "bg-rose-500 text-white shadow-sm"
+                            : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
+                        }`}
+                      >
+                        <span className="font-mono text-sm font-bold leading-none">{life}</span>
+                        <span className="mt-0.5 text-[10px] font-medium opacity-85">
+                          {t(`magic.formats.${fmt}`)}
+                        </span>
+                      </button>
+                    );
+                  })}
                   <button
-                    key={preset}
                     type="button"
-                    aria-pressed={selected}
+                    aria-pressed={customLoreMode}
                     onClick={() => {
-                      setCustomLoreMode(false);
-                      setTargetLore(preset);
+                      setCustomLoreMode(true);
+                      setMagicFormat("custom");
                     }}
-                    className={`min-h-12 min-w-14 rounded-xl px-3.5 font-mono text-sm font-bold transition ${
-                      selected
+                    className={`min-h-12 rounded-xl px-3.5 text-xs font-semibold transition ${
+                      customLoreMode
+                        ? "bg-rose-500 text-white"
+                        : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
+                    }`}
+                  >
+                    {t("setup.customLore")}
+                  </button>
+                </div>
+                {customLoreMode && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={startingLife}
+                    onChange={(e) => setStartingLife(Math.max(1, Number(e.target.value) || 1))}
+                    aria-label={t("magic.startingLife")}
+                    className="min-h-12 w-full rounded-xl border border-white/15 bg-[#0d111a] px-3.5 font-mono text-sm text-slate-100 focus:border-rose-400 focus:outline-none"
+                  />
+                )}
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    data-testid="commander-damage-toggle"
+                    checked={commanderDamageEnabled}
+                    onChange={(e) => setCommanderDamageEnabled(e.target.checked)}
+                    className="h-5 w-5 rounded border-white/20 bg-[#0d111a] accent-rose-500"
+                  />
+                  <span>{t("magic.enableCommanderDamage")}</span>
+                </label>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {TARGET_LORE_PRESETS.map((preset) => {
+                    const selected = !customLoreMode && targetLore === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setCustomLoreMode(false);
+                          setTargetLore(preset);
+                        }}
+                        className={`min-h-12 min-w-14 rounded-xl px-3.5 font-mono text-sm font-bold transition ${
+                          selected
+                            ? "bg-amber-500 text-slate-950"
+                            : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    aria-pressed={customLoreMode}
+                    onClick={() => setCustomLoreMode(true)}
+                    className={`min-h-12 rounded-xl px-3.5 text-xs font-semibold transition ${
+                      customLoreMode
                         ? "bg-amber-500 text-slate-950"
                         : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
                     }`}
                   >
-                    {preset}
+                    {t("setup.customLore")}
                   </button>
-                );
-              })}
-              <button
-                type="button"
-                aria-pressed={customLoreMode}
-                onClick={() => setCustomLoreMode(true)}
-                className={`min-h-12 rounded-xl px-3.5 text-xs font-semibold transition ${
-                  customLoreMode
-                    ? "bg-amber-500 text-slate-950"
-                    : "border border-white/10 bg-[#0d111a] text-slate-300 hover:border-white/25"
-                }`}
-              >
-                {t("setup.customLore")}
-              </button>
-            </div>
-            {customLoreMode && (
-              <input
-                type="number"
-                min={1}
-                max={200}
-                value={targetLore}
-                onChange={(e) => setTargetLore(Math.max(1, Number(e.target.value) || 1))}
-                aria-label={t("setup.targetLore")}
-                className="min-h-12 w-full rounded-xl border border-white/15 bg-[#0d111a] px-3.5 font-mono text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
-              />
+                </div>
+                {customLoreMode && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={targetLore}
+                    onChange={(e) => setTargetLore(Math.max(1, Number(e.target.value) || 1))}
+                    aria-label={t("setup.targetLore")}
+                    className="min-h-12 w-full rounded-xl border border-white/15 bg-[#0d111a] px-3.5 font-mono text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
+                  />
+                )}
+              </>
             )}
           </div>
 

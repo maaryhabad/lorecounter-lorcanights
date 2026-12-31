@@ -2,6 +2,7 @@ import {
   ArrowRightCircle,
   Box,
   Crown,
+  Flame,
   Focus,
   HelpCircle,
   History,
@@ -14,6 +15,7 @@ import {
   Redo2,
   RotateCcw,
   RotateCw,
+  Skull,
   Sun,
   Undo2,
   Users,
@@ -24,13 +26,20 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { canRedo, canUndo, getActivePlayer } from "../../domain/engine.ts";
+import {
+  canRedo,
+  canUndo,
+  getActivePlayer,
+  isMagicMatch,
+  isPlayerEliminated,
+} from "../../domain/engine.ts";
 import { computeTurnOrderIndices } from "../../domain/seating.ts";
 import type { TableShape } from "../../domain/types.ts";
 import { useTimerTick } from "../hooks/useTimerTick.ts";
 import { useWakeLock } from "../hooks/useWakeLock.ts";
 import { type BoardLayoutMode, useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
+import { MANA_THEMES } from "../styles/mana.ts";
 import { EffectPickerModal } from "./EffectPickerModal.tsx";
 import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { PlayerPanel } from "./PlayerPanel.tsx";
@@ -199,6 +208,7 @@ export function GameBoard() {
   if (!match) return null;
 
   const activePlayer = getActivePlayer(match);
+  const isMagic = isMagicMatch(match);
   const isCompact = layoutMode === "compact";
   const isFocus = layoutMode === "focus";
   const is3d = layoutMode === "tabletop3d";
@@ -266,6 +276,18 @@ export function GameBoard() {
                 <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-200 sm:text-[11px]">
                   {t("board.turn", { turn: match.turnNumber })}
                 </span>
+                {isMagic && (
+                  <span
+                    data-testid="magic-mode-badge"
+                    className="inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-200 sm:text-[11px]"
+                  >
+                    <Flame className="h-3 w-3 text-rose-400" />
+                    <span>
+                      MTG
+                      {match.magicFormat ? ` • ${t(`magic.formats.${match.magicFormat}`)}` : ""}
+                    </span>
+                  </span>
+                )}
                 {match.sessionRoundNumber && (
                   <span
                     data-testid="session-round-badge"
@@ -455,6 +477,9 @@ export function GameBoard() {
               allowRotation={false}
               compact
               tableShape={tableShape}
+              gameType={match.gameType ?? "lorcana"}
+              commanderDamageEnabled={Boolean(match.commanderDamageEnabled)}
+              opponents={match.players.filter((o) => o.id !== focusedPlayer.id)}
             />
           </div>
 
@@ -468,13 +493,17 @@ export function GameBoard() {
                 const seatIdx = match.players.findIndex((item) => item.id === p.id);
                 const isTurn = p.id === activePlayer.id;
                 const rank = rankBySeat.get(seatIdx);
+                const pEliminated = isPlayerEliminated(match, p);
+                const unitLabel = isMagic ? t("magic.lifeUnit") : "Lore";
                 return (
                   <div
                     key={p.id}
                     className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 transition ${
-                      isTurn
-                        ? "border-amber-400/70 bg-amber-500/15"
-                        : "border-white/10 bg-[#0d1323]/90"
+                      pEliminated
+                        ? "border-rose-500/40 bg-rose-950/20 opacity-70"
+                        : isTurn
+                          ? "border-amber-400/70 bg-amber-500/15"
+                          : "border-white/10 bg-[#0d1323]/90"
                     }`}
                   >
                     <button
@@ -496,15 +525,26 @@ export function GameBoard() {
                           <span className="truncate text-sm font-bold text-slate-100">
                             {p.name}
                           </span>
-                          {isTurn && <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
+                          {pEliminated ? (
+                            <Skull className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                          ) : (
+                            isTurn && <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                          )}
                         </div>
                         <div className="mt-0.5 flex items-center gap-1">
-                          {p.inks.map((ink) => (
-                            <span
-                              key={ink}
-                              className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`}
-                            />
-                          ))}
+                          {isMagic
+                            ? (p.manaColors ?? []).map((color) => (
+                                <span
+                                  key={color}
+                                  className={`h-2 w-2 rounded-full ${MANA_THEMES[color].dotClass}`}
+                                />
+                              ))
+                            : p.inks.map((ink) => (
+                                <span
+                                  key={ink}
+                                  className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`}
+                                />
+                              ))}
                           {(p.deckNickname || p.deckName) && (
                             <span className="truncate text-[10px] text-amber-200/80">
                               {p.deckNickname ?? p.deckName}
@@ -518,8 +558,8 @@ export function GameBoard() {
                       <button
                         type="button"
                         onClick={() => changeLore(p.id, -1)}
-                        disabled={p.lore <= 0}
-                        aria-label={`-1 Lore ${p.name}`}
+                        disabled={!isMagic && p.lore <= 0}
+                        aria-label={`-1 ${unitLabel} ${p.name}`}
                         className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#141b2e] text-slate-200 active:scale-95 disabled:opacity-35"
                       >
                         <Minus className="h-4 w-4" />
@@ -530,7 +570,7 @@ export function GameBoard() {
                       <button
                         type="button"
                         onClick={() => changeLore(p.id, 1)}
-                        aria-label={`+1 Lore ${p.name}`}
+                        aria-label={`+1 ${unitLabel} ${p.name}`}
                         className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/20 text-amber-100 active:scale-95"
                       >
                         <Plus className="h-4 w-4" />
@@ -622,6 +662,9 @@ export function GameBoard() {
                     compact={isCompact}
                     is3d={is3d}
                     tableShape={tableShape}
+                    gameType={match.gameType ?? "lorcana"}
+                    commanderDamageEnabled={Boolean(match.commanderDamageEnabled)}
+                    opponents={match.players.filter((o) => o.id !== player.id)}
                     className={placementClasses}
                   />
                 );

@@ -1,6 +1,18 @@
 import { z } from "zod";
 
+export const gameTypeSchema = z.enum(["lorcana", "magic"]);
+
+export const magicFormatSchema = z.enum([
+  "standard",
+  "commander",
+  "brawl",
+  "two_headed_giant",
+  "custom",
+]);
+
 export const inkColorSchema = z.enum(["amber", "amethyst", "emerald", "ruby", "sapphire", "steel"]);
+
+export const manaColorSchema = z.enum(["white", "blue", "black", "red", "green", "colorless"]);
 
 export const matchModeSchema = z.enum(["single_device", "multi_device"]);
 
@@ -46,6 +58,7 @@ export const playerConfigSchema = z.object({
   id: z.string().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(32),
   inks: z.array(inkColorSchema).max(2),
+  manaColors: z.array(manaColorSchema).max(6).optional(),
   rotation: seatRotationSchema.optional(),
   groupPlayerId: z.string().min(1).max(80).nullable().optional(),
   deckId: z.string().min(1).max(80).nullable().optional(),
@@ -55,6 +68,10 @@ export const playerConfigSchema = z.object({
 
 export const matchConfigSchema = z.object({
   id: z.string().min(1).max(64).optional(),
+  gameType: gameTypeSchema.optional().default("lorcana"),
+  magicFormat: magicFormatSchema.nullable().optional(),
+  startingLife: z.number().int().min(1).max(200).optional(),
+  commanderDamageEnabled: z.boolean().optional(),
   mode: matchModeSchema.optional().default("single_device"),
   players: z.array(playerConfigSchema).min(2).max(5),
   targetLore: z.number().int().min(1).max(200).optional().default(20),

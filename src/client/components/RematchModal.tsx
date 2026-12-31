@@ -1,10 +1,11 @@
 import { Layers, Play, Plus, RefreshCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ALL_INKS } from "../../domain/index.ts";
-import type { InkColor, MatchState } from "../../domain/types.ts";
+import { ALL_INKS, ALL_MANA_COLORS, isMagicMatch } from "../../domain/index.ts";
+import type { InkColor, ManaColor, MatchState } from "../../domain/types.ts";
 import { useMatchStore } from "../store/matchStore.ts";
 import { INK_THEMES } from "../styles/inks.ts";
+import { MANA_THEMES } from "../styles/mana.ts";
 
 interface PlayerDeckChoice {
   playerId: string;
@@ -14,6 +15,7 @@ interface PlayerDeckChoice {
   deckName: string | null;
   deckNickname: string | null;
   inks: InkColor[];
+  manaColors: ManaColor[];
 }
 
 interface RematchModalProps {
@@ -24,6 +26,7 @@ interface RematchModalProps {
 
 export function RematchModal({ open, match, onClose }: RematchModalProps) {
   const { t } = useTranslation();
+  const isMagic = isMagicMatch(match);
   const activeGroupId = useMatchStore((s) => s.activeGroupId);
   const activeGroupName = useMatchStore((s) => s.activeGroupName);
   const groupPlayerDecks = useMatchStore((s) => s.groupPlayerDecks);
@@ -54,6 +57,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
         deckName: p.deckName ?? null,
         deckNickname: p.deckNickname ?? null,
         inks: [...p.inks],
+        manaColors: [...(p.manaColors ?? [])],
       })),
     );
     setAddingForPlayerId(null);
@@ -101,6 +105,18 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
           nextInks = [...c.inks, ink];
         }
         return { ...c, deckId: null, deckName: null, deckNickname: null, inks: nextInks };
+      }),
+    );
+  };
+
+  const handleToggleManualMana = (playerId: string, color: ManaColor) => {
+    setChoices((prev) =>
+      prev.map((c) => {
+        if (c.playerId !== playerId) return c;
+        const nextMana = c.manaColors.includes(color)
+          ? c.manaColors.filter((m) => m !== color)
+          : [...c.manaColors, color];
+        return { ...c, manaColors: nextMana };
       }),
     );
   };
@@ -164,6 +180,7 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
         deckName: c.deckName,
         deckNickname: c.deckNickname,
         inks: c.inks,
+        ...(isMagic ? { manaColors: c.manaColors } : {}),
       })),
     );
     setLaunching(false);
@@ -242,12 +259,19 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-slate-100">{choice.name}</span>
                       <div className="flex gap-1">
-                        {choice.inks.map((ink) => (
-                          <span
-                            key={ink}
-                            className={`h-2.5 w-2.5 rounded-full ${INK_THEMES[ink].dotClass}`}
-                          />
-                        ))}
+                        {isMagic
+                          ? choice.manaColors.map((color) => (
+                              <span
+                                key={color}
+                                className={`h-2.5 w-2.5 rounded-full ${MANA_THEMES[color].dotClass}`}
+                              />
+                            ))
+                          : choice.inks.map((ink) => (
+                              <span
+                                key={ink}
+                                className={`h-2.5 w-2.5 rounded-full ${INK_THEMES[ink].dotClass}`}
+                              />
+                            ))}
                       </div>
                     </div>
                     {(choice.deckNickname || choice.deckName) && (
@@ -376,28 +400,52 @@ export function RematchModal({ open, match, onClose }: RematchModalProps) {
                     </form>
                   )}
 
-                  {/* Quick Manual Ink Swapper when no saved deck is chosen */}
+                  {/* Quick Manual Ink / Mana Swapper when no saved deck is chosen */}
                   {!choice.deckId && (
                     <div className="flex flex-wrap gap-1">
-                      {ALL_INKS.map((ink) => {
-                        const selected = choice.inks.includes(ink);
-                        return (
-                          <button
-                            key={ink}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => handleToggleManualInk(choice.playerId, ink)}
-                            className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] ${
-                              selected
-                                ? INK_THEMES[ink].badgeClass
-                                : "border-white/10 bg-[#141926] text-slate-400"
-                            }`}
-                          >
-                            <span className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`} />
-                            {t(`inks.${ink}`)}
-                          </button>
-                        );
-                      })}
+                      {isMagic
+                        ? ALL_MANA_COLORS.map((color) => {
+                            const selected = choice.manaColors.includes(color);
+                            return (
+                              <button
+                                key={color}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => handleToggleManualMana(choice.playerId, color)}
+                                className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] ${
+                                  selected
+                                    ? MANA_THEMES[color].badgeClass
+                                    : "border-white/10 bg-[#141926] text-slate-400"
+                                }`}
+                              >
+                                <span
+                                  className={`h-2 w-2 rounded-full ${MANA_THEMES[color].dotClass}`}
+                                />
+                                {t(`magic.mana.${color}`)}
+                              </button>
+                            );
+                          })
+                        : ALL_INKS.map((ink) => {
+                            const selected = choice.inks.includes(ink);
+                            return (
+                              <button
+                                key={ink}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => handleToggleManualInk(choice.playerId, ink)}
+                                className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] ${
+                                  selected
+                                    ? INK_THEMES[ink].badgeClass
+                                    : "border-white/10 bg-[#141926] text-slate-400"
+                                }`}
+                              >
+                                <span
+                                  className={`h-2 w-2 rounded-full ${INK_THEMES[ink].dotClass}`}
+                                />
+                                {t(`inks.${ink}`)}
+                              </button>
+                            );
+                          })}
                     </div>
                   )}
                 </div>
